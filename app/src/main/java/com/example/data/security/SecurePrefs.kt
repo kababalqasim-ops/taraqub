@@ -139,6 +139,13 @@ class SecurePrefs(context: Context) {
             .apply()
     }
 
+    fun getRoundWinnerLimit(): Int =
+        prefs.getInt(KEY_ROUND_WINNER_LIMIT, DEFAULT_ROUND_WINNER_LIMIT).coerceIn(1, 200)
+
+    fun setRoundWinnerLimit(limit: Int) {
+        prefs.edit().putInt(KEY_ROUND_WINNER_LIMIT, limit.coerceIn(1, 200)).apply()
+    }
+
     fun clearAll() {
         val logoPath = getStreamLogoPath()
         if (logoPath.isNotBlank()) {
@@ -191,6 +198,8 @@ class SecurePrefs(context: Context) {
         private const val KEY_MATCH_STRIP_AT = "match_strip_at"
         private const val KEY_MATCH_COLLAPSE_WHITESPACE = "match_collapse_whitespace"
         private const val KEY_MATCH_IGNORED_WORDS = "match_ignored_words"
+        private const val KEY_ROUND_WINNER_LIMIT = "round_winner_limit"
+        private const val DEFAULT_ROUND_WINNER_LIMIT = 200
         private const val ANDROID_KEYSTORE = "AndroidKeyStore"
         private const val KEY_ALIAS = "taraqqub_aes_gcm_key"
         private const val TRANSFORMATION = "AES/GCM/NoPadding"

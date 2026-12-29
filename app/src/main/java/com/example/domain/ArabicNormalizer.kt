@@ -435,20 +435,42 @@ object ArabicNormalizer {
      */
     fun sanitizeDisplayText(raw: String, maxLen: Int = 120): String {
         if (raw.isEmpty() || maxLen <= 0) return ""
-        val filtered = ArrayList<Int>(minOf(raw.length, maxLen * 2))
+        // Zero-allocation fast path for clean live comments (vast majority of stream traffic)
+        if (raw.length <= maxLen && raw[0] > ' ' && raw[raw.length - 1] > ' ') {
+            var needsSlowPath = false
+            for (i in 0 until raw.length) {
+                val c = raw[i]
+                val code = c.code
+                if (code < ' '.code ||
+                    code == 0x007F ||
+                    code in 0x200B..0x200F ||
+                    code in 0x202A..0x202E ||
+                    code in 0x2066..0x2069 ||
+                    code == 0xFEFF
+                ) {
+                    needsSlowPath = true
+                    break
+                }
+            }
+            if (!needsSlowPath) return raw
+        }
+
+        val cap = minOf(raw.length, maxLen * 2)
+        val filtered = IntArray(cap)
+        var filteredSize = 0
         var idx = 0
-        while (idx < raw.length) {
+        while (idx < raw.length && filteredSize < cap) {
             val cp = raw.codePointAt(idx)
             idx += Character.charCount(cp)
             if (cp == ZERO_WIDTH_JOINER || (!isInvisibleOrBidiControlCodePoint(cp) && cp >= ' '.code)) {
-                filtered.add(cp)
+                filtered[filteredSize++] = cp
             }
         }
-        val sb = StringBuilder(minOf(filtered.size * 2, maxLen * 2))
-        for (i in filtered.indices) {
+        val sb = StringBuilder(minOf(filteredSize * 2, maxLen * 2))
+        for (i in 0 until filteredSize) {
             val cp = filtered[i]
             if (cp == ZERO_WIDTH_JOINER) {
-                if (isValidEmojiZwjAt(filtered, i)) {
+                if (isValidEmojiZwjAt(filtered, filteredSize, i)) {
                     sb.appendCodePoint(cp)
                 }
             } else {
@@ -473,8 +495,8 @@ object ArabicNormalizer {
         return if (start == 0 && end == text.length) text else text.substring(start, end)
     }
 
-    private fun isValidEmojiZwjAt(codePoints: List<Int>, index: Int): Boolean {
-        if (index <= 0 || index >= codePoints.lastIndex) return false
+    private fun isValidEmojiZwjAt(codePoints: IntArray, size: Int, index: Int): Boolean {
+        if (index <= 0 || index >= size - 1) return false
         val prev = codePoints[index - 1]
         val next = codePoints[index + 1]
         if (prev == ZERO_WIDTH_JOINER || next == ZERO_WIDTH_JOINER) return false

@@ -311,7 +311,7 @@ fun HistoryScreen(
                                             fontWeight = FontWeight.Bold
                                         )
                                         Text(
-                                            text = "@${w.username}",
+                                            text = "@${w.username.trimStart('@')}",
                                             style = MaterialTheme.typography.bodySmall.copy(textDirection = TextDirection.Ltr),
                                             color = EspressoInk,
                                             maxLines = 1,
@@ -374,7 +374,7 @@ private fun TopAnswerersCard(stats: List<TopAnswererStat>) {
                 ) {
                     RankNumberBadge(rank = stat.rank, size = 28.dp)
                     Text(
-                        text = "@${stat.username}",
+                        text = "@${stat.username.trimStart('@')}",
                         style = MaterialTheme.typography.titleMedium.copy(textDirection = TextDirection.Ltr),
                         color = EspressoInk,
                         maxLines = 1,
@@ -443,7 +443,7 @@ private fun FastestAnswersCard(stats: List<FastestAnswerStat>) {
                     RankNumberBadge(rank = stat.rank, size = 28.dp)
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "@${stat.username}",
+                            text = "@${stat.username.trimStart('@')}",
                             style = MaterialTheme.typography.titleMedium.copy(textDirection = TextDirection.Ltr),
                             color = EspressoInk,
                             maxLines = 1,
@@ -502,6 +502,8 @@ fun SettingsScreen(
     onDeleteAllData: () -> Unit,
     matchingOptions: ArabicMatchingOptions = ArabicMatchingOptions.DEFAULT_SMART,
     onUpdateMatchingOptions: (ArabicMatchingOptions) -> Unit = {},
+    roundWinnerLimit: Int = 200,
+    onUpdateRoundWinnerLimit: (Int) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     var tiktokDraft by remember(profile.tiktokUsername) { mutableStateOf(profile.tiktokUsername) }
@@ -700,6 +702,54 @@ fun SettingsScreen(
                         exit = shrinkVertically() + fadeOut()
                     ) {
                         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            HorizontalDivider(color = DividerSand)
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text(
+                                    text = "الحد الأقصى للفائزين في الجولة",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = EspressoInk
+                                )
+                                Text(
+                                    text = "يُغلق احتساب الفائزين تلقائياً بمجرد وصول العدد المطلوب ($roundWinnerLimit) لضمان العدالة.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = UmberSecondary
+                                )
+                                val presets = listOf(1, 3, 5, 10, 20, 50, 200)
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    presets.forEach { preset ->
+                                        val selected = roundWinnerLimit == preset
+                                        Surface(
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .clickable { onUpdateRoundWinnerLimit(preset) }
+                                                .testTag("winner_limit_preset_$preset"),
+                                            shape = RoundedCornerShape(10.dp),
+                                            color = if (selected) PalmEmerald else PalmEmeraldSoft,
+                                            border = BorderStroke(
+                                                1.dp,
+                                                if (selected) PalmEmerald else SandBorder
+                                            )
+                                        ) {
+                                            Box(
+                                                modifier = Modifier.padding(vertical = 8.dp),
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                Text(
+                                                    text = preset.toString(),
+                                                    style = MaterialTheme.typography.labelMedium,
+                                                    color = if (selected) OnEmerald else PalmEmerald,
+                                                    fontFamily = ReadexProFont,
+                                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                                    maxLines = 1
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
                             HorizontalDivider(color = DividerSand)
                             ToggleRow(
                                 title = "توحيد الهمزات",

@@ -31,7 +31,9 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -53,6 +55,7 @@ import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Queue
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.NavigationRailItemDefaults
@@ -112,7 +115,12 @@ import com.example.ui.theme.SandBorder
 import com.example.ui.theme.SandstoneMuted
 import com.example.ui.theme.SurfaceIvory
 import com.example.ui.theme.TaraqqubTheme
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import com.example.ui.theme.EspressoInk
+import com.example.ui.theme.UmberSecondary
 import com.google.firebase.Firebase
+import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
 
@@ -160,6 +168,16 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun TaraqqubAppRoot() {
     val context = LocalContext.current
+    val firebaseReady = remember {
+        runCatching {
+            FirebaseApp.getInstance()
+            true
+        }.getOrDefault(false)
+    }
+    if (!firebaseReady) {
+        FirebaseNotConfiguredScreen()
+        return
+    }
     var currentUser by remember { mutableStateOf(Firebase.auth.currentUser) }
     var pendingTiktokHandle by rememberSaveable { mutableStateOf("") }
 
@@ -442,7 +460,9 @@ private fun TaraqqubAuthenticatedShell(
                                     }
                                 },
                                 matchingOptions = liveState.matchingOptions,
-                                onUpdateMatchingOptions = viewModel::updateMatchingOptions
+                                onUpdateMatchingOptions = viewModel::updateMatchingOptions,
+                                roundWinnerLimit = liveState.roundWinnerLimit,
+                                onUpdateRoundWinnerLimit = viewModel::updateRoundWinnerLimit
                             )
                         }
                     }
@@ -530,3 +550,67 @@ private fun FloatingPillBottomBar(
         }
     }
 }
+
+@Composable
+private fun FirebaseNotConfiguredScreen() {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(AlabasterCanvas)
+            .statusBarsPadding()
+            .navigationBarsPadding()
+            .padding(24.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = androidx.compose.foundation.shape.RoundedCornerShape(24.dp),
+            color = SurfaceIvory,
+            border = BorderStroke(1.dp, SandBorder)
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(24.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(56.dp)
+                        .background(CamelGoldSoft, CircleShape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Settings,
+                        contentDescription = null,
+                        tint = CamelGoldDeep,
+                        modifier = Modifier.size(28.dp)
+                    )
+                }
+                Text(
+                    text = "إعداد Firebase غير مكتمل",
+                    style = MaterialTheme.typography.titleLarge,
+                    color = EspressoInk,
+                    fontWeight = FontWeight.Bold,
+                    textAlign = TextAlign.Center
+                )
+                Text(
+                    text = "تم بناء هذه النسخة دون ملف google-services.json. لتفعيل تسجيل الدخول ومزامنة السحابة، أضف ملف الإعدادات الرسمي من مشروع Firebase إلى المجلد app/ ثم أعد البناء.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = UmberSecondary,
+                    textAlign = TextAlign.Center
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = "لم تُستخدم أي مفاتيح وهمية حفاظاً على أمان التطبيق.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = PalmEmerald,
+                    fontWeight = FontWeight.Medium,
+                    textAlign = TextAlign.Center
+                )
+            }
+        }
+    }
+}
+

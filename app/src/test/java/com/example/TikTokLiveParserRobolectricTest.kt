@@ -85,4 +85,46 @@ class TikTokLiveParserRobolectricTest {
         assertEquals("zaid_iq", parsed[0].uniqueUsername)
         assertEquals("بغداد", parsed[0].text)
     }
+
+    @Test
+    fun preservesArrivalTimestampsAndMonotonicSequencesAcrossBatchFrames() {
+        val batchJson = """
+            {
+              "messages": [
+                {
+                  "event": "Chat",
+                  "user": { "userId": "1", "uniqueId": "u1", "nickname": "أول" },
+                  "content": "بغداد"
+                },
+                {
+                  "event": "Chat",
+                  "user": { "userId": "2", "uniqueId": "u2", "nickname": "ثاني" },
+                  "content": "بغداد"
+                },
+                {
+                  "event": "Chat",
+                  "user": { "userId": "3", "uniqueId": "u3", "nickname": "ثالث" },
+                  "content": "بغداد"
+                }
+              ]
+            }
+        """.trimIndent()
+
+        var seq = 10L
+        val fixedNano = 987_654_321L
+        val fixedEpoch = 1_760_000_000_123L
+        val parsed = TikTokLiveCommentParser.parseFrame(
+            rawJson = batchJson,
+            nextSequence = { ++seq },
+            arrivedNano = fixedNano,
+            arrivedEpochMs = fixedEpoch
+        )
+
+        assertEquals(3, parsed.size)
+        assertEquals(listOf(11L, 12L, 13L), parsed.map { it.sequenceNumber })
+        parsed.forEach { comment ->
+            assertEquals(fixedNano, comment.arrivedNano)
+            assertEquals(fixedEpoch, comment.arrivedEpochMs)
+        }
+    }
 }

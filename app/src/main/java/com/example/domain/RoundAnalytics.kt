@@ -39,7 +39,7 @@ object RoundAnalytics {
             val questionTitle = round.promptLabel.ifBlank { "سؤال" }
             val seenInRound = HashSet<String>()
             for (winner in round.parsedWinners()) {
-                val rawName = winner.username.trim()
+                val rawName = winner.username.trim().trimStart('@').trim()
                 if (rawName.isEmpty()) continue
                 val key = rawName.lowercase()
                 val safeDelta = winner.deltaMs.coerceAtLeast(0L)

@@ -12,7 +12,9 @@ data class MatchSnapshot(
     val itemInstanceId: String? = null,
     val hasActiveTargets: Boolean,
     val winners: List<MatchedWinner>,
-    val processedCommentsCount: Int
+    val processedCommentsCount: Int,
+    val winnerLimit: Int = LiveMatchEngine.DEFAULT_MAX_WINNERS_PER_ROUND,
+    val winnerLimitReached: Boolean = false
 )
 
 /**
@@ -26,7 +28,8 @@ data class ProcessCommentResult(
     val itemInstanceId: String? = null,
     val matchedWinner: MatchedWinner?,
     val winnersSnapshot: List<MatchedWinner>?,
-    val processedCommentsCount: Int
+    val processedCommentsCount: Int,
+    val winnerLimitReached: Boolean = false
 )
 
 /**
@@ -54,8 +57,10 @@ class LiveMatchEngine(
     private val exactTargetMap = HashMap<String, String>(16)
     private var activeMatchingOptions: ArabicMatchingOptions = ArabicMatchingOptions.DEFAULT_SMART
     private var enforceStartTimestamp: Boolean = false
+    private var activeWinnerLimit: Int = maxWinnersPerRound.coerceAtLeast(1)
 
     private val seenUsers = HashSet<String>(512)
+    private val seenUserIds = HashSet<String>(512)
     private val winners = ArrayList<MatchedWinner>(64)
     private var totalCommentsProcessed: Int = 0
 
@@ -105,7 +110,8 @@ class LiveMatchEngine(
         rawAnswers: List<String>,
         matchingOptions: ArabicMatchingOptions,
         startNano: Long = System.nanoTime(),
-        enforceStartTimestamp: Boolean = false
+        enforceStartTimestamp: Boolean = false,
+        winnerLimit: Int = maxWinnersPerRound
     ): Long = synchronized(lock) {
         roundGeneration++
         activeItemId = itemId
@@ -114,6 +120,7 @@ class LiveMatchEngine(
         firstWinnerNano = null
         activeMatchingOptions = matchingOptions
         this.enforceStartTimestamp = enforceStartTimestamp
+        activeWinnerLimit = winnerLimit.coerceIn(1, maxWinnersPerRound.coerceAtLeast(1))
         activeRawAnswers = rawAnswers.map { it.trim() }.filter { it.isNotEmpty() }.take(10)
         exactTargetMap.clear()
         activeNormalizedTargets = activeRawAnswers.mapNotNull { raw ->
@@ -126,6 +133,7 @@ class LiveMatchEngine(
             }
         }
         seenUsers.clear()
+        seenUserIds.clear()
         winners.clear()
         totalCommentsProcessed = 0
         roundGeneration
@@ -139,9 +147,11 @@ class LiveMatchEngine(
         activeNormalizedTargets = emptyList()
         exactTargetMap.clear()
         seenUsers.clear()
+        seenUserIds.clear()
         winners.clear()
         firstWinnerNano = null
         enforceStartTimestamp = false
+        activeWinnerLimit = maxWinnersPerRound.coerceAtLeast(1)
         totalCommentsProcessed = 0
         roundGeneration
     }
@@ -188,7 +198,9 @@ class LiveMatchEngine(
             itemInstanceId = activeItemInstanceId,
             hasActiveTargets = activeNormalizedTargets.isNotEmpty(),
             winners = winners.toList(),
-            processedCommentsCount = totalCommentsProcessed
+            processedCommentsCount = totalCommentsProcessed,
+            winnerLimit = activeWinnerLimit,
+            winnerLimitReached = winners.size >= activeWinnerLimit
         )
     }
 
@@ -227,26 +239,31 @@ class LiveMatchEngine(
         }
 
         totalCommentsProcessed++
-        if (winners.size >= maxWinnersPerRound) {
+        if (winners.size >= activeWinnerLimit) {
             return ProcessCommentResult(
                 generation = roundGeneration,
                 itemId = activeItemId,
                 itemInstanceId = activeItemInstanceId,
                 matchedWinner = null,
                 winnersSnapshot = null,
-                processedCommentsCount = totalCommentsProcessed
+                processedCommentsCount = totalCommentsProcessed,
+                winnerLimitReached = true
             )
         }
 
-        val userKey = comment.uniqueUsername.ifBlank { comment.userId }.lowercase()
-        if (userKey.isBlank() || seenUsers.contains(userKey)) {
+        val normalizedHandle = comment.uniqueUsername.trim().trimStart('@').trim().lowercase()
+        val normalizedUserId = comment.userId.trim().lowercase()
+        val userKey = normalizedHandle.ifBlank { normalizedUserId }
+        val trackUserId = normalizedUserId.isNotEmpty() && normalizedUserId != "viewer"
+        if (userKey.isBlank() || seenUsers.contains(userKey) || (trackUserId && seenUserIds.contains(normalizedUserId))) {
             return ProcessCommentResult(
                 generation = roundGeneration,
                 itemId = activeItemId,
                 itemInstanceId = activeItemInstanceId,
                 matchedWinner = null,
                 winnersSnapshot = null,
-                processedCommentsCount = totalCommentsProcessed
+                processedCommentsCount = totalCommentsProcessed,
+                winnerLimitReached = winners.size >= activeWinnerLimit
             )
         }
 
@@ -290,6 +307,9 @@ class LiveMatchEngine(
         if (seenUsers.size < maxTrackedUsers) {
             seenUsers.add(userKey)
         }
+        if (trackUserId && seenUserIds.size < maxTrackedUsers) {
+            seenUserIds.add(normalizedUserId)
+        }
         val firstNano = firstWinnerNano ?: comment.arrivedNano.also { firstWinnerNano = it }
         val deltaFromStartMs = ((comment.arrivedNano - roundStartNano).coerceAtLeast(0L)) / 1_000_000L
         val deltaFromFirstMs = ((comment.arrivedNano - firstNano).coerceAtLeast(0L)) / 1_000_000L
@@ -326,7 +346,8 @@ class LiveMatchEngine(
             itemInstanceId = activeItemInstanceId,
             matchedWinner = winner,
             winnersSnapshot = winners.toList(),
-            processedCommentsCount = totalCommentsProcessed
+            processedCommentsCount = totalCommentsProcessed,
+            winnerLimitReached = winners.size >= activeWinnerLimit
         )
     }
 

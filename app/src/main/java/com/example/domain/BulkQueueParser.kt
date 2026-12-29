@@ -30,4 +30,23 @@ object BulkQueueParser {
             }
             .take(maxItems.coerceAtMost(MAX_QUEUE_ITEMS))
     }
+
+    /**
+     * Parses accepted answer variants for a single question (up to 10 variants),
+     * aligned with bulk limits (240 code points, 20 words) and Firestore rules.
+     */
+    fun parseSingleItemVariants(rawInput: String): List<String> {
+        if (rawInput.isBlank()) return emptyList()
+        return rawInput
+            .split(',', '،', ';', '؛', '\n', '\r', '|', '/')
+            .map {
+                ArabicNormalizer.clampWords(
+                    ArabicNormalizer.sanitizeDisplayText(it, MAX_ANSWER_CHARS),
+                    ArabicNormalizer.MAX_ANSWER_WORDS
+                )
+            }
+            .filter { it.isNotEmpty() }
+            .distinct()
+            .take(MAX_SYNONYMS_PER_ITEM)
+    }
 }

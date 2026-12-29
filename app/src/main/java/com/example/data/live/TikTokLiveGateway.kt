@@ -303,8 +303,8 @@ class DefaultTikTokLiveGateway : TikTokLiveGateway {
 
     private val _comments = MutableSharedFlow<LiveComment>(
         replay = 0,
-        extraBufferCapacity = 2048,
-        onBufferOverflow = BufferOverflow.DROP_OLDEST
+        extraBufferCapacity = 4096,
+        onBufferOverflow = BufferOverflow.DROP_LATEST
     )
     override val comments: SharedFlow<LiveComment> = _comments.asSharedFlow()
 
@@ -453,10 +453,14 @@ class DefaultTikTokLiveGateway : TikTokLiveGateway {
                     }
 
                     override fun onMessage(webSocket: WebSocket, text: String) {
+                        val receivedNano = System.nanoTime()
+                        val receivedEpochMs = System.currentTimeMillis()
                         if (raceGeneration.get() != genId || activeWebSocket !== webSocket) return
                         val parsed = TikTokLiveCommentParser.parseFrame(
                             rawJson = text,
-                            nextSequence = { sequence.incrementAndGet() }
+                            nextSequence = { sequence.incrementAndGet() },
+                            arrivedNano = receivedNano,
+                            arrivedEpochMs = receivedEpochMs
                         )
                         for (comment in parsed) {
                             _comments.tryEmit(comment)

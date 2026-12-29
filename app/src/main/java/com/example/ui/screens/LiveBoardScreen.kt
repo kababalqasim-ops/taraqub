@@ -141,8 +141,31 @@ fun LiveBoardScreen(
     var showConnectSheet by remember { mutableStateOf(false) }
     var showBrandSheet by remember { mutableStateOf(false) }
 
-    val safeIndex = if (queueItems.isEmpty()) 0 else liveState.activeQueueIndex.coerceIn(0, queueItems.lastIndex)
-    val activeItem = queueItems.getOrNull(safeIndex)
+    val activeItem = remember(
+        queueItems,
+        liveState.activeQueueItemId,
+        liveState.activeQueueItemInstanceId,
+        liveState.activeQueueIndex
+    ) {
+        if (queueItems.isEmpty()) {
+            null
+        } else {
+            val activeId = liveState.activeQueueItemId
+            val activeInstance = liveState.activeQueueItemInstanceId?.trim() ?: ""
+            if (activeId != null) {
+                queueItems.firstOrNull {
+                    it.id == activeId && it.itemInstanceId.trim() == activeInstance
+                }
+            } else {
+                queueItems[liveState.activeQueueIndex.coerceIn(0, queueItems.lastIndex)]
+            }
+        }
+    }
+    val safeIndex = remember(queueItems, activeItem, liveState.activeQueueIndex) {
+        if (queueItems.isEmpty()) 0
+        else activeItem?.let { item -> queueItems.indexOfFirst { it.id == item.id }.takeIf { it >= 0 } }
+            ?: liveState.activeQueueIndex.coerceIn(0, queueItems.lastIndex)
+    }
     val isConnected = liveState.connectionStatus == LiveConnectionStatus.CONNECTED_LIVE ||
         liveState.connectionStatus == LiveConnectionStatus.CONNECTED_SIMULATION
     val isConnectingOrReconnecting = liveState.connectionStatus == LiveConnectionStatus.CONNECTING
@@ -367,10 +390,31 @@ fun LiveBoardScreen(
                     }
                 }
 
-                LiveStatusBadge(
-                    status = liveState.connectionStatus,
-                    isReconnecting = liveState.isReconnecting
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    if (liveState.roundWinnerLimitReached) {
+                        Surface(
+                            shape = CircleShape,
+                            color = CamelGoldSoft,
+                            border = BorderStroke(1.dp, CamelGold.copy(alpha = 0.55f))
+                        ) {
+                            Text(
+                                text = "اكتمل (${liveState.winners.size}/${liveState.roundWinnerLimit})",
+                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = CamelGoldDeep,
+                                fontFamily = ReadexProFont,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+                    LiveStatusBadge(
+                        status = liveState.connectionStatus,
+                        isReconnecting = liveState.isReconnecting
+                    )
+                }
             }
         }
 
@@ -449,6 +493,7 @@ fun LiveBoardScreen(
     // Automatic Connection Modal Bottom Sheet (Speed & Latency live here; tests moved to Settings!)
     if (showConnectSheet) {
         val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        var handleValidationError by remember { mutableStateOf<String?>(null) }
         ModalBottomSheet(
             onDismissRequest = { showConnectSheet = false },
             sheetState = sheetState,
@@ -532,7 +577,10 @@ fun LiveBoardScreen(
 
                 OutlinedTextField(
                     value = usernameDraft,
-                    onValueChange = { usernameDraft = it.take(36) },
+                    onValueChange = {
+                        usernameDraft = it.take(36)
+                        handleValidationError = null
+                    },
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("live_tiktok_handle_input"),
@@ -543,6 +591,8 @@ fun LiveBoardScreen(
                             style = MaterialTheme.typography.bodyLarge.copy(textDirection = TextDirection.Ltr)
                         )
                     },
+                    isError = handleValidationError != null,
+                    supportingText = handleValidationError?.let { msg -> { Text(msg, color = LiveCrimson) } },
                     textStyle = MaterialTheme.typography.bodyLarge.copy(textDirection = TextDirection.Ltr),
                     leadingIcon = {
                         Icon(Icons.Filled.AlternateEmail, contentDescription = null, tint = PalmEmerald)
@@ -560,8 +610,14 @@ fun LiveBoardScreen(
                 TaraqqubTactileButton(
                     text = "اتصال تلقائي بأسرع خادم",
                     onClick = {
-                        onConnectLive(usernameDraft)
-                        showConnectSheet = false
+                        val cleanUser = com.example.domain.ArabicNormalizer.sanitizeTikTokUsername(usernameDraft)
+                        if (!com.example.domain.ArabicNormalizer.isValidTikTokUsername(cleanUser)) {
+                            handleValidationError = "اكتب اسم حساب تيك توك صحيحاً (بدون فراغات أو رموز غير مسموحة)"
+                        } else {
+                            handleValidationError = null
+                            onConnectLive(cleanUser)
+                            showConnectSheet = false
+                        }
                     },
                     leadingIcon = Icons.Filled.Wifi,
                     containerColor = PalmEmerald,
@@ -617,6 +673,11 @@ fun LiveBoardScreen(
                 scope.launch {
                     val savedPath = copyImageUriToInternalStorage(context, uri)
                     if (savedPath != null) {
+                        pendingLogoPath?.let { oldTemp ->
+                            if (oldTemp != liveState.streamLogoPath && oldTemp != savedPath) {
+                                runCatching { File(oldTemp).delete() }
+                            }
+                        }
                         pendingLogoPath = savedPath
                         resetLogo = false
                     }
@@ -625,7 +686,14 @@ fun LiveBoardScreen(
         }
 
         ModalBottomSheet(
-            onDismissRequest = { showBrandSheet = false },
+            onDismissRequest = {
+                pendingLogoPath?.let { temp ->
+                    if (temp != liveState.streamLogoPath) {
+                        runCatching { File(temp).delete() }
+                    }
+                }
+                showBrandSheet = false
+            },
             sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
             containerColor = SurfaceIvory,
             shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
@@ -696,6 +764,11 @@ fun LiveBoardScreen(
                     if (previewFile != null) {
                         TextButton(
                             onClick = {
+                                pendingLogoPath?.let { temp ->
+                                    if (temp != liveState.streamLogoPath) {
+                                        runCatching { File(temp).delete() }
+                                    }
+                                }
                                 pendingLogoPath = null
                                 resetLogo = true
                             },

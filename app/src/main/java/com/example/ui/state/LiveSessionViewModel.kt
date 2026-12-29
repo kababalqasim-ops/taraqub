@@ -70,7 +70,9 @@ data class LiveBoardState(
     val winnerDisplayMode: WinnerDisplayMode = WinnerDisplayMode.PYRAMID,
     val streamBrandName: String = "",
     val streamLogoPath: String = "",
-    val matchingOptions: ArabicMatchingOptions = ArabicMatchingOptions.DEFAULT_SMART
+    val matchingOptions: ArabicMatchingOptions = ArabicMatchingOptions.DEFAULT_SMART,
+    val roundWinnerLimit: Int = LiveMatchEngine.DEFAULT_MAX_WINNERS_PER_ROUND,
+    val roundWinnerLimitReached: Boolean = false
 )
 
 internal data class QuestionVersion(
@@ -260,7 +262,8 @@ internal fun reconcileActiveQueueState(
                     answerVisibility = AnswerVisibilityState.MASKED,
                     winners = emptyList(),
                     processedCommentsCount = 0,
-                    commentsPerSecond = 0
+                    commentsPerSecond = 0,
+                    roundWinnerLimitReached = false
                 ),
                 action = QueueEngineAction.ClearEngine
             )
@@ -296,7 +299,8 @@ internal fun reconcileActiveQueueState(
                     answerVisibility = AnswerVisibilityState.MASKED,
                     winners = emptyList(),
                     processedCommentsCount = 0,
-                    commentsPerSecond = 0
+                    commentsPerSecond = 0,
+                    roundWinnerLimitReached = false
                 ),
                 action = QueueEngineAction.BindFreshRound(foundItem)
             )
@@ -315,7 +319,8 @@ internal fun reconcileActiveQueueState(
                 answerVisibility = AnswerVisibilityState.MASKED,
                 winners = emptyList(),
                 processedCommentsCount = 0,
-                commentsPerSecond = 0
+                commentsPerSecond = 0,
+                roundWinnerLimitReached = false
             ),
             action = QueueEngineAction.BindFreshRound(replacement)
         )
@@ -334,7 +339,8 @@ internal fun reconcileActiveQueueState(
             answerVisibility = AnswerVisibilityState.MASKED,
             winners = emptyList(),
             processedCommentsCount = 0,
-            commentsPerSecond = 0
+            commentsPerSecond = 0,
+            roundWinnerLimitReached = false
         ),
         action = QueueEngineAction.BindFreshRound(initialItem)
     )
@@ -415,10 +421,10 @@ class LiveSessionViewModel(
 
     private val matchEngine = LiveMatchEngine()
 
-    // Bounded non-blocking channel guarantees zero OOM & zero collector stall under live floods
+    // Bounded FIFO channel preserves earliest winning comments under live floods
     private val commentChannel = Channel<LiveComment>(
-        capacity = 2048,
-        onBufferOverflow = BufferOverflow.DROP_OLDEST
+        capacity = 4096,
+        onBufferOverflow = BufferOverflow.DROP_LATEST
     )
 
     private val _liveState = MutableStateFlow(
@@ -429,7 +435,8 @@ class LiveSessionViewModel(
             winnerDisplayMode = securePrefs.getWinnerDisplayMode(),
             streamBrandName = securePrefs.getStreamBrandName(),
             streamLogoPath = securePrefs.getStreamLogoPath(),
-            matchingOptions = securePrefs.getLocalMatchingOptions()
+            matchingOptions = securePrefs.getLocalMatchingOptions(),
+            roundWinnerLimit = securePrefs.getRoundWinnerLimit()
         )
     )
     val liveState: StateFlow<LiveBoardState> = _liveState.asStateFlow()
@@ -504,7 +511,8 @@ class LiveSessionViewModel(
                                     itemId = action.item.id,
                                     itemInstanceId = action.item.itemInstanceId.trim(),
                                     rawAnswers = action.item.answers,
-                                    matchingOptions = effectiveOptions
+                                    matchingOptions = effectiveOptions,
+                                    winnerLimit = current.roundWinnerLimit
                                 )
                                 _liveState.value = reconciled.state
                             }
@@ -569,7 +577,9 @@ class LiveSessionViewModel(
                     val winnerTime = if (hasNewWinner) System.currentTimeMillis() else 0L
                     lastUiFlushNano = nowNano
 
+                    var notifyLimitCount: Int? = null
                     _liveState.update { current ->
+                        notifyLimitCount = null
                         if (result == null) {
                             current.copy(
                                 commentsPerSecond = if (current.roundRunning) flushCps else 0,
@@ -585,15 +595,22 @@ class LiveSessionViewModel(
                             // Stale evaluation from before pause/reset/question switch/slot replace — discard safely
                             current
                         } else {
+                            if (hasNewWinner && result.winnerLimitReached && !current.roundWinnerLimitReached) {
+                                notifyLimitCount = result.winnersSnapshot?.size ?: current.roundWinnerLimit
+                            }
                             current.copy(
                                 processedCommentsCount = result.processedCommentsCount,
                                 commentsPerSecond = flushCps,
                                 winners = result.winnersSnapshot ?: current.winners,
                                 latestCommentUser = flushUser,
                                 latestCommentPreview = flushPreview,
-                                lastWinnerTimestampMs = if (hasNewWinner) winnerTime else current.lastWinnerTimestampMs
+                                lastWinnerTimestampMs = if (hasNewWinner) winnerTime else current.lastWinnerTimestampMs,
+                                roundWinnerLimitReached = result.winnerLimitReached
                             )
                         }
+                    }
+                    notifyLimitCount?.let { count ->
+                        _messages.tryEmit("اكتمل عدد الفائزين المحدد لهذه الجولة ($count)")
                     }
                 }
             }
@@ -711,7 +728,8 @@ class LiveSessionViewModel(
                 itemInstanceId = instanceId,
                 rawAnswers = item.answers,
                 matchingOptions = effectiveOptions,
-                enforceStartTimestamp = running
+                enforceStartTimestamp = running,
+                winnerLimit = _liveState.value.roundWinnerLimit
             )
             _liveState.update {
                 it.copy(
@@ -723,7 +741,8 @@ class LiveSessionViewModel(
                     answerVisibility = AnswerVisibilityState.MASKED,
                     winners = emptyList(),
                     processedCommentsCount = 0,
-                    commentsPerSecond = 0
+                    commentsPerSecond = 0,
+                    roundWinnerLimitReached = false
                 )
             }
         }
@@ -825,7 +844,8 @@ class LiveSessionViewModel(
                     itemInstanceId = instanceId,
                     rawAnswers = active.answers,
                     matchingOptions = effectiveOptions,
-                    enforceStartTimestamp = _liveState.value.roundRunning
+                    enforceStartTimestamp = _liveState.value.roundRunning,
+                    winnerLimit = _liveState.value.roundWinnerLimit
                 )
                 _liveState.update {
                     it.copy(
@@ -836,7 +856,8 @@ class LiveSessionViewModel(
                         answerVisibility = AnswerVisibilityState.MASKED,
                         winners = emptyList(),
                         processedCommentsCount = 0,
-                        commentsPerSecond = 0
+                        commentsPerSecond = 0,
+                        roundWinnerLimitReached = false
                     )
                 }
             } else {
@@ -851,7 +872,8 @@ class LiveSessionViewModel(
                         answerVisibility = AnswerVisibilityState.MASKED,
                         winners = emptyList(),
                         processedCommentsCount = 0,
-                        commentsPerSecond = 0
+                        commentsPerSecond = 0,
+                        roundWinnerLimitReached = false
                     )
                 }
             }
@@ -1028,7 +1050,8 @@ class LiveSessionViewModel(
                                     itemInstanceId = transition.nextVersion.instanceId,
                                     rawAnswers = transition.nextItem.answers,
                                     matchingOptions = effectiveMatchingOptions(),
-                                    enforceStartTimestamp = transition.wasRunning
+                                    enforceStartTimestamp = transition.wasRunning,
+                                    winnerLimit = _liveState.value.roundWinnerLimit
                                 )
                                 _liveState.update {
                                     it.copy(
@@ -1040,7 +1063,8 @@ class LiveSessionViewModel(
                                         answerVisibility = AnswerVisibilityState.MASKED,
                                         winners = emptyList(),
                                         processedCommentsCount = 0,
-                                        commentsPerSecond = 0
+                                        commentsPerSecond = 0,
+                                        roundWinnerLimitReached = false
                                     )
                                 }
                                 advancedToNext = true
@@ -1105,7 +1129,9 @@ class LiveSessionViewModel(
                 itemId = item.id,
                 itemInstanceId = instanceId,
                 rawAnswers = item.answers,
-                matchingOptions = effectiveOptions
+                matchingOptions = effectiveOptions,
+                enforceStartTimestamp = _liveState.value.roundRunning,
+                winnerLimit = _liveState.value.roundWinnerLimit
             )
             _liveState.update {
                 it.copy(
@@ -1116,7 +1142,8 @@ class LiveSessionViewModel(
                     answerVisibility = AnswerVisibilityState.MASKED,
                     winners = emptyList(),
                     processedCommentsCount = 0,
-                    commentsPerSecond = 0
+                    commentsPerSecond = 0,
+                    roundWinnerLimitReached = false
                 )
             }
         }
@@ -1182,7 +1209,8 @@ class LiveSessionViewModel(
                                     roundRunning = false,
                                     winners = emptyList(),
                                     processedCommentsCount = 0,
-                                    commentsPerSecond = 0
+                                    commentsPerSecond = 0,
+                                    roundWinnerLimitReached = false
                                 )
                             }
                         }
@@ -1201,12 +1229,7 @@ class LiveSessionViewModel(
             _messages.tryEmit("وصل الطابور للحد الأقصى (40 سؤالاً)")
             return
         }
-        val answers = rawAnswersInput
-            .split(",", "،", "\n", "/")
-            .map { ArabicNormalizer.sanitizeDisplayText(it, 60) }
-            .filter { it.isNotEmpty() }
-            .distinct()
-            .take(10)
+        val answers = BulkQueueParser.parseSingleItemVariants(rawAnswersInput)
         if (answers.isEmpty()) {
             _messages.tryEmit("أدخل إجابة واحدة على الأقل (افصل بينها بفاصلة)")
             return
@@ -1215,15 +1238,20 @@ class LiveSessionViewModel(
         val usedIndices = list.map { it.orderIndex.toInt() }.toSet()
         val safeOrder = (0..39).firstOrNull { it !in usedIndices } ?: list.size.coerceIn(0, 39)
         val smart = currentProfile().smartArabicMatch
+        val safePrompt = ArabicNormalizer.sanitizePromptLabel(
+            promptLabel,
+            ArabicNormalizer.MAX_PROMPT_LABEL_CODE_POINTS
+        ).ifBlank { "السؤال ${list.size + 1}" }
 
         viewModelScope.launch {
             repository.addQueueItem(
                 orderIndex = safeOrder,
-                promptLabel = ArabicNormalizer.sanitizeDisplayText(promptLabel, 80).ifBlank { "السؤال ${list.size + 1}" },
+                promptLabel = safePrompt,
                 answers = answers,
                 smartArabic = smart
             ).onSuccess {
-                _messages.tryEmit("أُضيف السؤال (${list.size + 1} من 40)")
+                val updatedCount = currentQueueItems().size.coerceAtLeast(list.size + 1).coerceAtMost(40)
+                _messages.tryEmit("أُضيف السؤال ($updatedCount من 40)")
             }.onFailure {
                 _messages.tryEmit(it.localizedMessage ?: "تعذّر حفظ السؤال")
             }
@@ -1231,12 +1259,7 @@ class LiveSessionViewModel(
     }
 
     fun updateQueueAnswer(item: QueueItem, promptLabel: String, rawAnswersInput: String) {
-        val answers = rawAnswersInput
-            .split(",", "،", "\n", "/")
-            .map { ArabicNormalizer.sanitizeDisplayText(it, 60) }
-            .filter { it.isNotEmpty() }
-            .distinct()
-            .take(10)
+        val answers = BulkQueueParser.parseSingleItemVariants(rawAnswersInput)
         if (answers.isEmpty()) {
             _messages.tryEmit("أدخل إجابة واحدة على الأقل")
             return
@@ -1270,14 +1293,17 @@ class LiveSessionViewModel(
                                 itemId = capturedVersion.id,
                                 itemInstanceId = capturedVersion.instanceId,
                                 rawAnswers = answers,
-                                matchingOptions = effectiveMatchingOptions()
+                                matchingOptions = effectiveMatchingOptions(),
+                                enforceStartTimestamp = _liveState.value.roundRunning,
+                                winnerLimit = _liveState.value.roundWinnerLimit
                             )
                             _liveState.update {
                                 it.copy(
                                     roundStarted = it.roundRunning,
                                     winners = emptyList(),
                                     processedCommentsCount = 0,
-                                    commentsPerSecond = 0
+                                    commentsPerSecond = 0,
+                                    roundWinnerLimitReached = false
                                 )
                             }
                         }
@@ -1358,11 +1384,41 @@ class LiveSessionViewModel(
                     itemId = active.id,
                     itemInstanceId = active.itemInstanceId.trim(),
                     rawAnswers = active.answers,
-                    matchingOptions = effectiveMatchingOptions()
+                    matchingOptions = effectiveMatchingOptions(),
+                    winnerLimit = state.roundWinnerLimit
                 )
             }
         } else if (state.roundStarted && state.winners.isNotEmpty()) {
             _messages.tryEmit("تم حفظ قواعد المطابقة — ستُطبّق بدءاً من الجولة القادمة")
+        }
+    }
+
+    fun updateRoundWinnerLimit(limit: Int) {
+        val safeLimit = limit.coerceIn(1, LiveMatchEngine.DEFAULT_MAX_WINNERS_PER_ROUND)
+        securePrefs.setRoundWinnerLimit(safeLimit)
+        val state = _liveState.value
+        val active = currentActiveItem()
+        if (active != null && !state.roundStarted && state.winners.isEmpty()) {
+            synchronized(roundTransitionLock) {
+                activeRoundGeneration = matchEngine.startRound(
+                    itemId = active.id,
+                    itemInstanceId = active.itemInstanceId.trim(),
+                    rawAnswers = active.answers,
+                    matchingOptions = effectiveMatchingOptions(),
+                    winnerLimit = safeLimit
+                )
+                _liveState.update {
+                    it.copy(
+                        roundWinnerLimit = safeLimit,
+                        roundWinnerLimitReached = false
+                    )
+                }
+            }
+        } else {
+            _liveState.update { it.copy(roundWinnerLimit = safeLimit) }
+            if (state.roundStarted || state.winners.isNotEmpty()) {
+                _messages.tryEmit("تم حفظ حد الفائزين ($safeLimit) — سيُطبّق بدءاً من الجولة القادمة")
+            }
         }
     }
 
@@ -1473,7 +1529,8 @@ class LiveSessionViewModel(
                     roundStarted = false,
                     winners = emptyList(),
                     processedCommentsCount = 0,
-                    commentsPerSecond = 0
+                    commentsPerSecond = 0,
+                    roundWinnerLimitReached = false
                 )
             }
         }

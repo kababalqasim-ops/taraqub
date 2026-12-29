@@ -540,6 +540,7 @@ private fun QueueItemEditorDialog(
     var promptLabel by remember { mutableStateOf(initialItem?.promptLabel ?: defaultLabel) }
     var answersInput by remember { mutableStateOf(initialItem?.answers?.joinToString("، ") ?: "") }
     var maskInput by remember { mutableStateOf(maskByDefault) }
+    val parsedVariants = remember(answersInput) { BulkQueueParser.parseSingleItemVariants(answersInput) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -574,7 +575,7 @@ private fun QueueItemEditorDialog(
                 OutlinedTextField(
                     value = answersInput,
                     onValueChange = { answersInput = it },
-                    label = { Text("الإجابات المقبولة (افصل بفاصلة ،)") },
+                    label = { Text("الإجابات المقبولة (افصل بفاصلة ، أو |)") },
                     placeholder = { Text("مثال: بغداد، مدينة بغداد") },
                     visualTransformation = if (maskInput) PasswordVisualTransformation() else VisualTransformation.None,
                     trailingIcon = {
@@ -606,7 +607,7 @@ private fun QueueItemEditorDialog(
         confirmButton = {
             Button(
                 onClick = { onSave(promptLabel, answersInput) },
-                enabled = answersInput.isNotBlank(),
+                enabled = parsedVariants.isNotEmpty(),
                 colors = ButtonDefaults.buttonColors(containerColor = PalmEmerald, contentColor = OnEmerald),
                 modifier = Modifier.testTag("queue_editor_save_button")
             ) {

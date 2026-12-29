@@ -3,7 +3,7 @@ name: Android Debug APK & Tests
 on:
   push:
     branches:
-      - android-original-recovery
+      - main
   pull_request:
   workflow_dispatch:
 

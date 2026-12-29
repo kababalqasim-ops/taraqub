@@ -59,4 +59,20 @@ class RoundAnalyticsUnitTest {
         assertEquals("noor", analytics.fastestAnswers[3].username)
         assertEquals("omar", analytics.fastestAnswers[4].username)
     }
+
+    @Test
+    fun compute_mergesAtPrefixAndPlainUsernamesIntoOneEntry() {
+        val rounds = listOf(
+            makeRound("r1", "السؤال 1", listOf("@ali_iq" to 500L)),
+            makeRound("r2", "السؤال 2", listOf("ali_iq" to 300L, "@@noor" to 400L))
+        )
+        val analytics = RoundAnalytics.compute(rounds, limit = 5)
+        val ali = analytics.topAnswerers.firstOrNull { it.username.equals("ali_iq", ignoreCase = true) }
+        assertTrue(ali != null)
+        assertEquals(2, ali?.correctCount)
+        assertEquals(300L, ali?.bestDeltaMs)
+        assertEquals("ali_iq", analytics.fastestAnswers[0].username)
+        assertEquals(1, analytics.fastestAnswers.count { it.username.equals("ali_iq", ignoreCase = true) })
+        assertTrue(analytics.topAnswerers.none { it.username.startsWith("@") })
+    }
 }
