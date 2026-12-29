@@ -1,0 +1,213 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@font-face {
+  font-family: "ReadexPro";
+  src: url("/assets/fonts/readex_pro.ttf") format("truetype");
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "YearOfTheCamel";
+  src: url("/assets/fonts/year_of_camel_regular.otf") format("opentype");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "YearOfTheCamel";
+  src: url("/assets/fonts/year_of_camel_medium.otf") format("opentype");
+  font-weight: 500;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "YearOfTheCamel";
+  src: url("/assets/fonts/year_of_camel_bold.otf") format("opentype");
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "YearOfTheCamel";
+  src: url("/assets/fonts/year_of_camel_extrabold.otf") format("opentype");
+  font-weight: 800;
+  font-style: normal;
+  font-display: swap;
+}
+
+:root {
+  --taraqqub-bg: #f0f4f2;
+  --taraqqub-surface: #fcfdfc;
+  --taraqqub-surface-alt: #e2eae6;
+  --taraqqub-border: #c8d5cf;
+  --taraqqub-divider: #d4dfd9;
+  --taraqqub-primary: #163c43;
+  --taraqqub-primary-light: #28525b;
+  --taraqqub-primary-soft: #d8eae5;
+  --taraqqub-on-primary: #f5faf6;
+  --taraqqub-secondary: #9a4326;
+  --taraqqub-secondary-accent: #d25231;
+  --taraqqub-secondary-soft: #f9e7db;
+  --taraqqub-ink: #163c43;
+  --taraqqub-ink-muted: #405b60;
+  --taraqqub-ink-subtle: #50686c;
+  --taraqqub-danger: #c9342c;
+  --taraqqub-danger-soft: #fce6e4;
+  --taraqqub-warning: #b56e18;
+  --taraqqub-warning-soft: #faf0df;
+}
+
+.dark {
+  --taraqqub-bg: #101c28;
+  --taraqqub-surface: #152433;
+  --taraqqub-surface-alt: #263746;
+  --taraqqub-border: #71818e;
+  --taraqqub-divider: #344653;
+  --taraqqub-primary: #a8d9cc;
+  --taraqqub-primary-light: #b9e4d9;
+  --taraqqub-primary-soft: #273e50;
+  --taraqqub-on-primary: #0f3835;
+  --taraqqub-secondary: #f2b896;
+  --taraqqub-secondary-accent: #f4bc91;
+  --taraqqub-secondary-soft: #563226;
+  --taraqqub-ink: #f7f3e7;
+  --taraqqub-ink-muted: #bccad3;
+  --taraqqub-ink-subtle: #9cb0bc;
+  --taraqqub-danger: #ffb4ab;
+  --taraqqub-danger-soft: #4e2220;
+  --taraqqub-warning: #f4bc91;
+  --taraqqub-warning-soft: #4a3320;
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    min-height: 100%;
+    background-color: var(--taraqqub-bg);
+    color: var(--taraqqub-ink);
+    font-family: "ReadexPro", system-ui, -apple-system, sans-serif;
+    direction: rtl;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  button,
+  [role="button"],
+  [role="tab"],
+  [role="radio"] {
+    cursor: pointer;
+  }
+}
+
+.font-brand {
+  font-family: "YearOfTheCamel", "ReadexPro", sans-serif;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.stage-backdrop {
+  background: linear-gradient(180deg, #1c3647 0%, #102638 52%, #091824 100%);
+}
+
+@keyframes taraqqub-fade-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes taraqqub-winner-enter {
+  from {
+    opacity: 0.72;
+    transform: translateY(14px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes taraqqub-copper-glint {
+  0% {
+    opacity: 0;
+    transform: translateX(-18%);
+  }
+  30% {
+    opacity: 0.52;
+  }
+  100% {
+    opacity: 0;
+    transform: translateX(18%);
+  }
+}
+
+@keyframes taraqqub-listen-sweep {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(400%);
+  }
+}
+
+@keyframes taraqqub-flash {
+  0% {
+    background-color: rgba(244, 188, 145, 0.22);
+  }
+  100% {
+    background-color: rgba(244, 188, 145, 0);
+  }
+}
+
+@keyframes taraqqub-part-rise {
+  from {
+    opacity: 0;
+    transform: translateY(18px) scale(0.92);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.animate-fade-in {
+  animation: taraqqub-fade-in 240ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.animate-winner-enter {
+  animation: taraqqub-winner-enter 320ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.animate-copper-glint {
+  animation: taraqqub-copper-glint 780ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.animate-listen-sweep {
+  animation: taraqqub-listen-sweep 900ms cubic-bezier(0.16, 1, 0.3, 1) 3 forwards;
+}
+
+.animate-arrival-flash {
+  animation: taraqqub-flash 460ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-fade-in,
+  .animate-winner-enter,
+  .animate-copper-glint,
+  .animate-listen-sweep,
+  .animate-arrival-flash {
+    animation: none !important;
+  }
+}
