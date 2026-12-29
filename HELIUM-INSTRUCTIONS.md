@@ -6,7 +6,15 @@
 
 ---
 
-## 1. القواعد الإلزامية العامة
+## 0. هوية المشروع والتأسيس المعماري المعتمد
+
+- **هوية المشروع:** **ترقّب (TARAQUB)** — نظام عربي (`RTL`) لإدارة مسابقات الإجابات في البث المباشر على TikTok، يقوم على عزل تام بين لوحة المنشئ الخاصة وشاشة عرض نتائج الجمهور العامة.
+- **الهدف:** بناء تطبيق موثوق وآمن منذ التصميم (`Security by Design`) وقابل للصيانة والتوسع.
+- **المعمارية المعتمدة لـ Android الأصلي:** **Kotlin + Jetpack Compose + Material 3** بطبقات واضحة (`ui/` · `domain/` · `data/`) وحالة غير قابلة للتغيير (`StateFlow<UiState>`)، مع **Firebase Auth + Cloud Firestore (default-deny) + Cloud Functions v2 + App Check (Play Integrity)**. *(راجع التفاصيل الكاملة في `FOUNDATION-PLAN-AR.md`.)*
+
+---
+
+## 1. القواعد الإلزامية العامة (لمنع إفساد بنية المشروع مستقبلاً)
 
 1. **الفصل الصارم بين Android وWeb (React):**
    - **لا تطبّق** قواعد Jetpack Compose أو Material 3 Android أو Kotlin أو `Modifier` أو `WindowInsets` على تطبيق الويب (React/Tailwind).
@@ -20,10 +28,14 @@
    - **الهوية البصرية (نهر دجلة):** حافظ على ألوان وخطوط `DESIGN.md` (`ReadexPro` للواجهات والأرقام، و`YearOfTheCamel` لكلمة `ترقّب` فقط) ولا تستبدلها بدون طلب صريح.
    - عند البحث في `ui-ux-pro-max`، أضف `--rtl` (أو `--rtl=full` للنتائج الأكثر أماناً مع العربية) في استعلامات `style` و`product`.
 
-3. **الالتزام بالسلامة:**
-   - لا تكشف أسراراً أو مفاتيح في الكود الأمامي أو السجلات.
-   - احترم تفضيل تقليل الحركة (`prefers-reduced-motion` على الويب / إعدادات الحركة على Android).
-   - لا تستخدم مكتبات خارجية غير موجودة في المشروع دون إذن.
+3. **قواعد الأمان ومنع التلاعب وبنية المشروع:**
+   - **الأمان منذ التصميم:** صمّم الصلاحيات وفصل المنشئ عن الجمهور قبل كتابة الشاشات.
+   - **سلطة الخادم:** كل تحقق حساس (إثبات ملكية، OTP/OAuth، حدود معدل، حذف حساب) يتم في الخادم (`Cloud Functions` + `App Check`) لا في واجهة التطبيق فقط.
+   - **منع التلاعب بالمسابقة:** تثبيت نسخة السؤال وقواعد المطابقة عند بدء الجولة، رفض التغييرات أو الأحداث المتأخرة، وإبطال الجولة عند فقد السلامة.
+   - **حماية الأسرار والبيانات:** ممنوع تضمين مفاتيح API أو أسرار في كود العميل أو Git؛ عزل بيانات كل حساب، وتقليل البيانات المجموعة.
+   - **الاعتماديات والاختبارات:** ممنوع استخدام مكتبات مهجورة أو غير موثوقة، وكل ميزة أو قاعدة أمان جديدة تُرفَق باختبارات تلقائية (Unit / Rules / Integration / RTL UI).
+   - **احترام الحركة:** احترم تفضيل تقليل الحركة (`prefers-reduced-motion` على الويب / إعدادات الحركة على Android).
+   - **حماية البنية:** لا تُدخل منطق عمل داخل `@Composable` أو مكونات العرض، ولا تعدّل ملفات خارج نطاق الطلب، ولا تخلط أدوات المحاكاة بنتائج البث الحي.
 
 ---
 
@@ -65,9 +77,14 @@
 | استضافة Firebase Hosting | `.agent-skills/firebase/firebase-hosting-basics/SKILL.md` |
 | نقل Extensions إلى Cloud Functions | `.agent-skills/firebase/extension-to-functions-codebase/SKILL.md` |
 
-### د) مهارات الأمان والتدقيق (مشتركة مع فصل مهارات Android)
+### د) مهارات الأمان والتدقيق والتصميم الآمن (مشتركة مع فصل مهارات Android)
 | المهمة | المهارة / المسار الذي يجب قراءته أولاً |
 |---|---|
+| **معيار أمان تطبيقات الجوال وخطط الاختبار (OWASP MASVS / MASTG)** *(Android فقط)* | `.agent-skills/security/owasp-masvs-mastg/SKILL.md` |
+| **هندسة أمان Firebase (Rules + Functions + App Check + Secrets)** | `.agent-skills/security/firebase-security-architecture/SKILL.md` |
+| **الهندسة الآمنة لتطبيق Android (Kotlin/Compose)** *(Android فقط)* | `.agent-skills/security/android-secure-architecture/SKILL.md` |
+| **أمان API والخادم وTikTok (OWASP API Top 10 2023)** | `.agent-skills/security/api-backend-security/SKILL.md` |
+| **DevSecOps والاختبارات الأمنية وبوابات الجودة** | `.agent-skills/security/devsecops-security-testing/SKILL.md` |
 | مراجعة أمان الكود (JS/TS/Python/Go) | `.agent-skills/security/security-best-practices/SKILL.md` |
 | نمذجة التهديدات (Threat Modeling) | `.agent-skills/security/security-threat-model/SKILL.md` |
 | بناء سياق التدقيق الأمني | `.agent-skills/security/audit-context-building/SKILL.md` |
