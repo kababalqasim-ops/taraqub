@@ -39,5 +39,6 @@ debug.keystore
 /functions/node_modules/
 # Local development and backup files
 local-changes.patch
-firestore-debug.logecho # Local and temporary filesecho local-changes.patchecho firestore-debug.logecho __pycache__/echo *.py[cod]
+firestore-debug.log
 __pycache__/
+*.py[cod]
