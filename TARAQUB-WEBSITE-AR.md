@@ -53,7 +53,7 @@ npx --no-install firebase-tools apps:sdkconfig WEB WEB_APP_ID --project gen-lang
 
 ## إضافة روابط تنزيل التطبيق
 
-ملف `website/releases.json` يحتوي على مفاتيح github وuptodown وapkpure. القيمة null تعني أن النسخة غير منشورة. استبدلها فقط برابط الإصدار أو صفحة ترقّب الحقيقية على المتجر الموافق. تأكد من توقيع APK ومعرف الحزمة `app.taraqub.android` قبل تفعيل أي رابط. لا توجد روابط تنزيل وهمية أو رابط Google Play.
+ملف `website/releases.json` يحتوي على مفاتيح github وuptodown وapkpure. القيمة null تعني أن النسخة غير منشورة. استبدلها فقط برابط الإصدار أو صفحة ترقّب الحقيقية على المتجر الموافق. تأكد من توقيع APK ومعرف الحزمة `com.aistudio.taraqqub.rkaqzv` قبل تفعيل أي رابط. لا توجد روابط تنزيل وهمية أو رابط Google Play.
 
 ## حدود النسخة الحالية
 

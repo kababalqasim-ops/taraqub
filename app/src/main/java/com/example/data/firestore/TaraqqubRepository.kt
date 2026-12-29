@@ -7,6 +7,7 @@ import com.example.data.model.QueueItem
 import com.example.data.model.QueueItemStatus
 import com.example.data.model.RoundHistory
 import com.example.data.model.RoundMode
+import com.example.data.model.SupportCategory
 import com.example.data.model.UserProfile
 import com.example.domain.ArabicNormalizer
 import com.google.firebase.Firebase
@@ -962,6 +963,44 @@ class TaraqqubRepository(
 
     companion object {
         const val ROUND_TTL_MS: Long = 30L * 60L * 1000L
+    }
+
+    /**
+     * Submits an immutable support report owned by the authenticated verified user.
+     * Matches firestore.rules: hasAll/hasOnly userId, category, message, status, appVersion, createdAt.
+     */
+    suspend fun submitSupportReport(
+        category: SupportCategory,
+        message: String,
+        appVersion: String
+    ): Result<String> {
+        var path = "support_reports"
+        return try {
+            val uid = requireUserId()
+            val cleanMessage = message.trim()
+            if (cleanMessage.length < 10 || cleanMessage.length > 2000) {
+                return Result.failure(IllegalArgumentException("يجب أن يكون وصف الرسالة بين 10 و2000 حرف"))
+            }
+            val safeVersion = ArabicNormalizer.sanitizeDisplayText(appVersion, 32).ifBlank { "1.0" }
+            val reportId = "rep_" + UUID.randomUUID().toString().replace("-", "").take(16)
+            val docRef = db.collection("support_reports").document(reportId)
+            path = docRef.path
+            val payload = mapOf(
+                "userId" to uid,
+                "category" to category.name,
+                "message" to cleanMessage,
+                "status" to "OPEN",
+                "appVersion" to safeVersion,
+                "createdAt" to FieldValue.serverTimestamp()
+            )
+            docRef.set(payload).await()
+            Result.success(reportId.removePrefix("rep_").take(8).uppercase())
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, path)
+            Result.failure(e)
+        }
     }
 
     /**

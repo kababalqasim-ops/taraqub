@@ -12,8 +12,10 @@
         "developerTiktokUrl": { "type": "string", "description": "Optional HTTPS contact URL (<=200 chars; host requires dot and forbids @/private IPs; path allows /@username)" },
         "wssBridgeUrl": { "type": "string", "description": "Optional list of WSS WebSocket relay URLs (<=240 chars) separated by comma, semicolon, space, or newline; each token must be valid wss:// with non-private dotted host and no userinfo" },
         "showAvatars": { "type": "boolean", "description": "Show cached viewer profile images in winner list" },
-        "autoAdvanceQueue": { "type": "boolean", "description": "Stored toggle shown in Settings UI; currently not wired to automatic round advancement in LiveSessionViewModel" },
+        "autoAdvanceQueue": { "type": "boolean", "description": "When enabled, automatically prepares the next waiting question after saving a completed round (does not auto-start matching)" },
         "smartArabicMatch": { "type": "boolean", "description": "Enable Arabic text normalization for matching" },
+        "equivalentDigits": { "type": "boolean", "description": "Normalize Arabic/Persian digits to Western digits during matching" },
+        "equivalentCommas": { "type": "boolean", "description": "Normalize Arabic commas/semicolons to ASCII equivalents during matching" },
         "privacyMaskInQueue": { "type": "boolean", "description": "Mask queued answer text by default for live broadcast safety" },
         "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp on creation (FieldValue.serverTimestamp())" },
         "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp on update (FieldValue.serverTimestamp())" }
@@ -52,6 +54,20 @@
         "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp on creation (FieldValue.serverTimestamp())" }
       },
       "required": ["userId", "promptLabel", "revealedAnswer", "tiktokUsername", "totalParticipants", "topWinners", "mode", "createdAt"]
+    },
+    "SupportReport": {
+      "title": "SupportReport",
+      "description": "Authenticated user support report submitted from the in-app Support Center",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID of the reporter" },
+        "category": { "type": "string", "enum": ["BUG", "CONNECTION", "ACCOUNT", "SUGGESTION", "OTHER"], "description": "Support category" },
+        "message": { "type": "string", "description": "Report description (10..2000 chars)" },
+        "status": { "type": "string", "enum": ["OPEN"], "description": "Initial status locked to OPEN on client create" },
+        "appVersion": { "type": "string", "description": "Optional app version string (<=32 chars)" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp on creation (FieldValue.serverTimestamp())" }
+      },
+      "required": ["userId", "category", "message", "status", "createdAt"]
     }
   },
   "firestore": {
@@ -66,6 +82,10 @@
     "/users/{userId}/rounds/{roundId}": {
       "schema": { "$ref": "RoundHistory" },
       "description": "Immutable completed round records owned by the host"
+    },
+    "/support_reports/{reportId}": {
+      "schema": { "$ref": "SupportReport" },
+      "description": "Create-only, immutable support reports readable strictly by the owning authenticated user"
     }
   }
 }

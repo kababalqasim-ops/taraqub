@@ -4,6 +4,7 @@ import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
+import com.example.data.model.AppAppearance
 import com.example.data.model.WinnerDisplayMode
 import java.io.File
 import java.security.KeyStore
@@ -146,10 +147,50 @@ class SecurePrefs(context: Context) {
         prefs.edit().putInt(KEY_ROUND_WINNER_LIMIT, limit.coerceIn(1, 200)).apply()
     }
 
+    fun getConsentAcceptedVersion(): Int =
+        prefs.getInt(KEY_CONSENT_VERSION, 0)
+
+    fun setConsentAcceptedVersion(version: Int = CURRENT_CONSENT_VERSION) {
+        prefs.edit().putInt(KEY_CONSENT_VERSION, version).apply()
+    }
+
+    fun getAppearance(): AppAppearance =
+        AppAppearance.fromRaw(prefs.getString(KEY_APP_APPEARANCE, null))
+
+    fun setAppearance(appearance: AppAppearance) {
+        prefs.edit().putString(KEY_APP_APPEARANCE, appearance.name).apply()
+    }
+
+    fun getAudienceBackgroundPath(): String =
+        prefs.getString(KEY_AUDIENCE_BG_PATH, "").orEmpty()
+
+    fun setAudienceBackgroundPath(path: String) {
+        val oldPath = getAudienceBackgroundPath()
+        if (oldPath.isNotBlank() && oldPath != path) {
+            runCatching { File(oldPath).delete() }
+        }
+        if (path.isBlank()) {
+            prefs.edit().remove(KEY_AUDIENCE_BG_PATH).apply()
+        } else {
+            prefs.edit().putString(KEY_AUDIENCE_BG_PATH, path).apply()
+        }
+    }
+
+    fun getAudienceDim(): Float =
+        prefs.getFloat(KEY_AUDIENCE_DIM, DEFAULT_AUDIENCE_DIM).coerceIn(0.25f, 0.90f)
+
+    fun setAudienceDim(dim: Float) {
+        prefs.edit().putFloat(KEY_AUDIENCE_DIM, dim.coerceIn(0.25f, 0.90f)).apply()
+    }
+
     fun clearAll() {
         val logoPath = getStreamLogoPath()
         if (logoPath.isNotBlank()) {
             runCatching { File(logoPath).delete() }
+        }
+        val bgPath = getAudienceBackgroundPath()
+        if (bgPath.isNotBlank()) {
+            runCatching { File(bgPath).delete() }
         }
         prefs.edit().clear().apply()
         deleteKeyStoreEntry()
@@ -200,6 +241,12 @@ class SecurePrefs(context: Context) {
         private const val KEY_MATCH_IGNORED_WORDS = "match_ignored_words"
         private const val KEY_ROUND_WINNER_LIMIT = "round_winner_limit"
         private const val DEFAULT_ROUND_WINNER_LIMIT = 200
+        private const val KEY_CONSENT_VERSION = "legal_consent_version"
+        const val CURRENT_CONSENT_VERSION = 2
+        private const val KEY_APP_APPEARANCE = "app_appearance_mode"
+        private const val KEY_AUDIENCE_BG_PATH = "audience_background_path"
+        private const val KEY_AUDIENCE_DIM = "audience_background_dim"
+        private const val DEFAULT_AUDIENCE_DIM = 0.62f
         private const val ANDROID_KEYSTORE = "AndroidKeyStore"
         private const val KEY_ALIAS = "taraqqub_aes_gcm_key"
         private const val TRANSFORMATION = "AES/GCM/NoPadding"

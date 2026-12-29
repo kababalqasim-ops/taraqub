@@ -596,26 +596,55 @@ object ArabicNormalizer {
     }
 
     /**
-     * Validates external profile URL strictly allowing HTTPS without whitespace or embedded userinfo credentials.
+     * Checks whether a lowercase host string targets localhost or a loopback/private/link-local IPv4 range.
      */
-    fun isValidHttpsUrl(url: String): Boolean {
+    private fun isDisallowedLocalOrPrivateHost(rawHost: String): Boolean {
+        val host = rawHost.lowercase().trimEnd('.')
+        if (host.isEmpty() || host == "localhost" || host.endsWith(".localhost")) return true
+        if (host.startsWith("[") || host.contains(":")) {
+            val bare = host.removePrefix("[").removeSuffix("]")
+            if (bare == "::1" || bare == "::" || bare.startsWith("fe80:") || bare.startsWith("fc") || bare.startsWith("fd")) {
+                return true
+            }
+        }
+        val ipv4Parts = host.split('.')
+        if (ipv4Parts.size == 4 && ipv4Parts.all { part -> part.isNotEmpty() && part.all { it.isDigit() } }) {
+            val octets = ipv4Parts.mapNotNull { it.toIntOrNull() }
+            if (octets.size == 4 && octets.all { it in 0..255 }) {
+                val (a, b) = octets[0] to octets[1]
+                if (a == 0 || a == 10 || a == 127) return true
+                if (a == 169 && b == 254) return true
+                if (a == 192 && b == 168) return true
+                if (a == 172 && b in 16..31) return true
+            }
+        }
+        return false
+    }
+
+    private fun isValidRemoteSchemeUrl(url: String, requiredScheme: String): Boolean {
         val trimmed = url.trim()
         if (trimmed.isEmpty()) return true
-        if (!trimmed.startsWith("https://") || trimmed.length > 240) return false
+        if (trimmed.length > 240) return false
         if (trimmed.any { it.isWhitespace() || isInvisibleOrBidiControl(it) }) return false
-        val authority = trimmed.removePrefix("https://").substringBefore("/")
-        return authority.isNotBlank() && !authority.contains("@") && authority.contains(".")
+        val uri = runCatching { java.net.URI(trimmed) }.getOrNull() ?: return false
+        val scheme = uri.scheme?.lowercase() ?: return false
+        if (scheme != requiredScheme) return false
+        if (uri.rawUserInfo != null) return false
+        val rawAuthority = uri.rawAuthority ?: return false
+        if (rawAuthority.contains("@")) return false
+        val host = uri.host?.lowercase()?.trimEnd('.') ?: return false
+        if (!host.contains('.') || isDisallowedLocalOrPrivateHost(host)) return false
+        return true
     }
 
     /**
-     * Validates WebSocket relay URL strictly allowing WSS encrypted scheme without embedded credentials.
+     * Validates external profile URL strictly allowing HTTPS without whitespace, userinfo, or private/loopback hosts.
      */
-    fun isValidWssUrl(url: String): Boolean {
-        val trimmed = url.trim()
-        if (trimmed.isEmpty()) return true
-        if (!trimmed.startsWith("wss://") || trimmed.length > 240) return false
-        if (trimmed.any { it.isWhitespace() || isInvisibleOrBidiControl(it) }) return false
-        val authority = trimmed.removePrefix("wss://").substringBefore("/")
-        return authority.isNotBlank() && !authority.contains("@") && authority.contains(".")
-    }
+    fun isValidHttpsUrl(url: String): Boolean = isValidRemoteSchemeUrl(url, "https")
+
+    /**
+     * Validates WebSocket relay URL strictly allowing WSS encrypted scheme without credentials or private/loopback hosts.
+     */
+    fun isValidWssUrl(url: String): Boolean = isValidRemoteSchemeUrl(url, "wss")
 }
+

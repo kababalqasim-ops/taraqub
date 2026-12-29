@@ -232,8 +232,8 @@ service cloud.firestore {
           (
             incoming().diff(existing()).affectedKeys().hasOnly([
               'displayName', 'tiktokUsername', 'developerTiktokUrl',
-              'wssBridgeUrl', 'showAvatars', 'autoAdvanceQueue', 'smartArabicMatch', 'equivalentDigits', 'equivalentCommas',
-              'privacyMaskInQueue', 'equivalentDigits', 'equivalentCommas', 'updatedAt'
+              'wssBridgeUrl', 'showAvatars', 'autoAdvanceQueue', 'smartArabicMatch',
+              'equivalentDigits', 'equivalentCommas', 'privacyMaskInQueue', 'updatedAt'
             ]) &&
             ((!('email' in existing()) && !('email' in incoming())) ||
              (('email' in existing()) && ('email' in incoming()) && incoming().email == existing().email))
@@ -319,6 +319,27 @@ service cloud.firestore {
         allow update: if false;
         allow delete: if isOwner(userId) && isValidId(userId) && isValidId(roundId);
       }
+    }
+
+    // Authenticated support reports (create-only, owner-scoped read, immutable)
+    function isValidSupportReport(data) {
+      return data.userId is string && data.userId == request.auth.uid &&
+        data.category in ['BUG', 'CONNECTION', 'ACCOUNT', 'SUGGESTION', 'OTHER'] &&
+        data.message is string && data.message.size() >= 10 && data.message.size() <= 2000 &&
+        data.status == 'OPEN' &&
+        isValidOptionalString(data, 'appVersion', 32) &&
+        data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    match /support_reports/{reportId} {
+      allow get: if isVerifiedAccount() && isValidId(reportId) && existing().userId == request.auth.uid;
+      allow list: if isVerifiedAccount() && existing().userId == request.auth.uid;
+      allow create: if isVerifiedAccount() &&
+        isValidId(reportId) &&
+        incoming().keys().hasAll(['userId', 'category', 'message', 'status', 'createdAt']) &&
+        incoming().keys().hasOnly(['userId', 'category', 'message', 'status', 'appVersion', 'createdAt']) &&
+        isValidSupportReport(incoming());
+      allow update, delete: if false;
     }
   }
 }

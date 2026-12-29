@@ -811,3 +811,39 @@ test("Each answer permits 20 words and rejects 21 words on create and update", a
     await assertFails(slot.update({answers, normalizedAnswers, updatedAt: created}));
   }
 });
+
+test("Support reports: verified owner can create and read own report only; immutable and validated", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID, ALICE_AUTH).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID, BOB_AUTH).firestore();
+  const unverifiedDb = testEnv.authenticatedContext("unv_1", { email: "u@gmail.com", email_verified: false }).firestore();
+  const created = new Date(Date.now() - 1000);
+  const reportRef = aliceDb.doc("support_reports/rep_valid_1");
+
+  await assertSucceeds(reportRef.set({
+    userId: ALICE_UID,
+    category: "BUG",
+    message: "مشكلة تجريبية في شاشة العرض تحتاج فحصاً.",
+    status: "OPEN",
+    appVersion: "1.0",
+    createdAt: created,
+  }));
+  await assertSucceeds(reportRef.get());
+  await assertFails(bobDb.doc("support_reports/rep_valid_1").get());
+  await assertFails(reportRef.update({ status: "CLOSED" }));
+  await assertFails(reportRef.delete());
+
+  // Unverified, forged owner, invalid category, short message rejected
+  await assertFails(unverifiedDb.doc("support_reports/rep_unv").set({
+    userId: "unv_1", category: "BUG", message: "رسالة طويلة صالحة لكن الحساب غير موثق.", status: "OPEN", createdAt: created,
+  }));
+  await assertFails(bobDb.doc("support_reports/rep_forged").set({
+    userId: ALICE_UID, category: "BUG", message: "محاولة انتحال معرف مستخدم آخر.", status: "OPEN", createdAt: created,
+  }));
+  await assertFails(aliceDb.doc("support_reports/rep_bad_cat").set({
+    userId: ALICE_UID, category: "ADMIN", message: "فئة غير مسموحة لاختبار القواعد.", status: "OPEN", createdAt: created,
+  }));
+  await assertFails(aliceDb.doc("support_reports/rep_short").set({
+    userId: ALICE_UID, category: "OTHER", message: "قصير", status: "OPEN", createdAt: created,
+  }));
+});
+

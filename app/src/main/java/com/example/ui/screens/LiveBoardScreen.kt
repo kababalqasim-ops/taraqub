@@ -1,6 +1,8 @@
 package com.example.ui.screens
 
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -38,6 +40,7 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.Wifi
 import androidx.compose.material.icons.filled.WifiOff
+import androidx.compose.material.icons.filled.Tv
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -45,6 +48,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -130,10 +134,13 @@ fun LiveBoardScreen(
     onNavigateToQueue: () -> Unit,
     onSelectDisplayMode: (WinnerDisplayMode) -> Unit,
     onSaveStreamBrand: (name: String, logoPath: String?) -> Unit,
+    onSaveAudienceBackground: (backgroundPath: String?, dim: Float) -> Unit = { _, _ -> },
+    onOpenAudienceScreen: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val colors = MaterialTheme.colorScheme
 
     var usernameDraft by remember(profile.tiktokUsername, liveState.connectedUsername) {
         mutableStateOf(liveState.connectedUsername.ifBlank { profile.tiktokUsername })
@@ -176,7 +183,7 @@ fun LiveBoardScreen(
     LazyColumn(
         modifier = modifier
             .fillMaxSize()
-            .background(AlabasterCanvas),
+            .background(colors.background),
         contentPadding = PaddingValues(bottom = 108.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
@@ -361,8 +368,8 @@ fun LiveBoardScreen(
             ) {
                 Surface(
                     shape = CircleShape,
-                    color = SurfaceIvory,
-                    border = BorderStroke(1.dp, SandBorder)
+                    color = colors.surface,
+                    border = BorderStroke(1.dp, colors.outline)
                 ) {
                     Row(
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
@@ -374,7 +381,7 @@ fun LiveBoardScreen(
                                 activeItem?.promptLabel?.ifBlank { "السؤال ${safeIndex + 1}" } ?: "السؤال ${safeIndex + 1}"
                             },
                             style = MaterialTheme.typography.labelLarge,
-                            color = EspressoInk,
+                            color = colors.onSurface,
                             fontWeight = FontWeight.Bold,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
@@ -439,52 +446,67 @@ fun LiveBoardScreen(
 
         // Tactile Physical Broadcast Controls Dock
         item {
-            Row(
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 18.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                TaraqqubTactileButton(
-                    text = if (liveState.roundRunning) "إيقاف" else "بدء",
-                    onClick = if (liveState.roundRunning) onPauseRound else onStartOrResumeRound,
-                    leadingIcon = if (liveState.roundRunning) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-                    containerColor = if (liveState.roundRunning) OchreSoft else PalmEmerald,
-                    contentColor = if (liveState.roundRunning) OchreWarning else OnEmerald,
-                    borderColor = if (liveState.roundRunning) OchreWarning.copy(alpha = 0.5f) else Color.Transparent,
-                    height = 54.dp,
-                    contentPadding = PaddingValues(horizontal = 10.dp),
-                    modifier = Modifier
-                        .weight(1.05f)
-                        .testTag("play_pause_round_button")
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    TaraqqubTactileButton(
+                        text = if (liveState.roundRunning) "إيقاف" else "بدء",
+                        onClick = if (liveState.roundRunning) onPauseRound else onStartOrResumeRound,
+                        leadingIcon = if (liveState.roundRunning) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                        containerColor = if (liveState.roundRunning) OchreSoft else PalmEmerald,
+                        contentColor = if (liveState.roundRunning) OchreWarning else OnEmerald,
+                        borderColor = if (liveState.roundRunning) OchreWarning.copy(alpha = 0.5f) else Color.Transparent,
+                        height = 54.dp,
+                        contentPadding = PaddingValues(horizontal = 10.dp),
+                        modifier = Modifier
+                            .weight(1.05f)
+                            .testTag("play_pause_round_button")
+                    )
 
-                TaraqqubTactileIconButton(
-                    icon = Icons.Filled.Refresh,
-                    contentDescription = "تصفير السؤال",
-                    onClick = onResetRound,
-                    containerColor = SurfaceIvory,
-                    iconTint = UmberSecondary,
-                    borderColor = SandBorder,
-                    size = 54.dp,
-                    modifier = Modifier.testTag("reset_round_button")
-                )
+                    TaraqqubTactileIconButton(
+                        icon = Icons.Filled.Refresh,
+                        contentDescription = "تصفير السؤال",
+                        onClick = onResetRound,
+                        containerColor = colors.surface,
+                        iconTint = colors.onSurfaceVariant,
+                        borderColor = colors.outline,
+                        size = 54.dp,
+                        modifier = Modifier.testTag("reset_round_button")
+                    )
+
+                    TaraqqubTactileButton(
+                        text = if (queueItems.isEmpty()) "الطابور" else "التالي",
+                        onClick = if (queueItems.isEmpty()) onNavigateToQueue else onCompleteAndAdvance,
+                        trailingIcon = Icons.AutoMirrored.Filled.NavigateNext,
+                        enabled = !liveState.isSavingRound,
+                        containerColor = colors.surface,
+                        contentColor = colors.onSurface,
+                        borderColor = colors.outline,
+                        height = 54.dp,
+                        contentPadding = PaddingValues(horizontal = 10.dp),
+                        modifier = Modifier
+                            .weight(1.05f)
+                            .testTag("next_queue_button")
+                    )
+                }
 
                 TaraqqubTactileButton(
-                    text = if (queueItems.isEmpty()) "الطابور" else "التالي",
-                    onClick = if (queueItems.isEmpty()) onNavigateToQueue else onCompleteAndAdvance,
-                    trailingIcon = Icons.AutoMirrored.Filled.NavigateNext,
-                    enabled = !liveState.isSavingRound,
-                    containerColor = SurfaceIvory,
-                    contentColor = EspressoInk,
-                    lipColor = Color(0xFFD9D1C0),
-                    borderColor = SandBorder,
-                    height = 54.dp,
-                    contentPadding = PaddingValues(horizontal = 10.dp),
-                    modifier = Modifier
-                        .weight(1.05f)
-                        .testTag("next_queue_button")
+                    text = "فتح شاشة العرض للجمهور",
+                    onClick = onOpenAudienceScreen,
+                    leadingIcon = Icons.Filled.Tv,
+                    containerColor = CamelGoldSoft,
+                    contentColor = CamelGoldDeep,
+                    borderColor = CamelGold.copy(alpha = 0.65f),
+                    height = 48.dp,
+                    modifier = Modifier.testTag("open_audience_screen_button")
                 )
             }
         }
@@ -651,11 +673,15 @@ fun LiveBoardScreen(
         }
     }
 
-    // Customizable Stream Logo & Creator Name Bottom Sheet (Zero-permission Android Photo Picker)
+    // Customizable Stream Logo, Name & Audience Display Background Bottom Sheet
     if (showBrandSheet) {
         var nameDraft by remember(liveState.streamBrandName) { mutableStateOf(liveState.streamBrandName) }
         var pendingLogoPath by remember(liveState.streamLogoPath) { mutableStateOf<String?>(null) }
         var resetLogo by remember { mutableStateOf(false) }
+
+        var pendingBgPath by remember(liveState.audienceBackgroundPath) { mutableStateOf<String?>(null) }
+        var resetBg by remember { mutableStateOf(false) }
+        var dimDraft by remember(liveState.audienceDim) { mutableStateOf(liveState.audienceDim) }
 
         val previewFile = remember(pendingLogoPath, liveState.streamLogoPath, resetLogo) {
             when {
@@ -666,12 +692,27 @@ fun LiveBoardScreen(
             }
         }
 
+        val bgPreviewFile = remember(pendingBgPath, liveState.audienceBackgroundPath, resetBg) {
+            when {
+                resetBg -> null
+                !pendingBgPath.isNullOrBlank() -> File(pendingBgPath!!).takeIf { it.exists() }
+                liveState.audienceBackgroundPath.isNotBlank() -> File(liveState.audienceBackgroundPath).takeIf { it.exists() }
+                else -> null
+            }
+        }
+
         val photoPickerLauncher = rememberLauncherForActivityResult(
             contract = ActivityResultContracts.PickVisualMedia()
         ) { uri: Uri? ->
             if (uri != null) {
                 scope.launch {
-                    val savedPath = copyImageUriToInternalStorage(context, uri)
+                    val savedPath = copyDownsampledImageToInternalStorage(
+                        context = context,
+                        uri = uri,
+                        filePrefix = "stream_logo",
+                        maxDimensionPx = 512,
+                        quality = 86
+                    )
                     if (savedPath != null) {
                         pendingLogoPath?.let { oldTemp ->
                             if (oldTemp != liveState.streamLogoPath && oldTemp != savedPath) {
@@ -685,17 +726,43 @@ fun LiveBoardScreen(
             }
         }
 
+        val bgPickerLauncher = rememberLauncherForActivityResult(
+            contract = ActivityResultContracts.PickVisualMedia()
+        ) { uri: Uri? ->
+            if (uri != null) {
+                scope.launch {
+                    val savedPath = copyDownsampledImageToInternalStorage(
+                        context = context,
+                        uri = uri,
+                        filePrefix = "audience_bg",
+                        maxDimensionPx = 1280,
+                        quality = 82
+                    )
+                    if (savedPath != null) {
+                        pendingBgPath?.let { oldTemp ->
+                            if (oldTemp != liveState.audienceBackgroundPath && oldTemp != savedPath) {
+                                runCatching { File(oldTemp).delete() }
+                            }
+                        }
+                        pendingBgPath = savedPath
+                        resetBg = false
+                    }
+                }
+            }
+        }
+
         ModalBottomSheet(
             onDismissRequest = {
                 pendingLogoPath?.let { temp ->
-                    if (temp != liveState.streamLogoPath) {
-                        runCatching { File(temp).delete() }
-                    }
+                    if (temp != liveState.streamLogoPath) runCatching { File(temp).delete() }
+                }
+                pendingBgPath?.let { temp ->
+                    if (temp != liveState.audienceBackgroundPath) runCatching { File(temp).delete() }
                 }
                 showBrandSheet = false
             },
             sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-            containerColor = SurfaceIvory,
+            containerColor = colors.surface,
             shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
         ) {
             Column(
@@ -704,18 +771,18 @@ fun LiveBoardScreen(
                     .padding(horizontal = 20.dp)
                     .padding(bottom = 28.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(14.dp)
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Text(
-                    text = "تخصيص واجهة البث",
+                    text = "تخصيص واجهة البث وشاشة العرض",
                     style = MaterialTheme.typography.headlineSmall,
-                    color = EspressoInk,
+                    color = colors.onSurface,
                     modifier = Modifier.fillMaxWidth()
                 )
 
                 Box(
                     modifier = Modifier
-                        .size(88.dp)
+                        .size(84.dp)
                         .clip(CircleShape)
                         .background(PalmEmeraldSoft)
                         .border(2.dp, CamelGold, CircleShape)
@@ -745,7 +812,7 @@ fun LiveBoardScreen(
 
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     TaraqqubTactileButton(
-                        text = "اختيار صورة",
+                        text = "اختيار شعار",
                         onClick = {
                             photoPickerLauncher.launch(
                                 PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
@@ -765,9 +832,7 @@ fun LiveBoardScreen(
                         TextButton(
                             onClick = {
                                 pendingLogoPath?.let { temp ->
-                                    if (temp != liveState.streamLogoPath) {
-                                        runCatching { File(temp).delete() }
-                                    }
+                                    if (temp != liveState.streamLogoPath) runCatching { File(temp).delete() }
                                 }
                                 pendingLogoPath = null
                                 resetLogo = true
@@ -791,11 +856,74 @@ fun LiveBoardScreen(
                         .testTag("stream_brand_name_input"),
                     shape = RoundedCornerShape(14.dp),
                     colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = PalmEmerald,
-                        unfocusedBorderColor = SandBorder,
-                        focusedLabelColor = PalmEmerald
+                        focusedBorderColor = colors.primary,
+                        unfocusedBorderColor = colors.outline,
+                        focusedLabelColor = colors.primary
                     )
                 )
+
+                // Optional Audience Screen Background & Dim Control
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(16.dp),
+                    color = colors.surfaceVariant.copy(alpha = 0.6f),
+                    border = BorderStroke(1.dp, colors.outline)
+                ) {
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "خلفية شاشة الجمهور",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = colors.onSurface,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                TextButton(
+                                    onClick = {
+                                        bgPickerLauncher.launch(
+                                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                        )
+                                    }
+                                ) {
+                                    Text(if (bgPreviewFile == null) "اختيار صورة" else "تغيير")
+                                }
+                                if (bgPreviewFile != null) {
+                                    TextButton(
+                                        onClick = {
+                                            pendingBgPath?.let { temp ->
+                                                if (temp != liveState.audienceBackgroundPath) runCatching { File(temp).delete() }
+                                            }
+                                            pendingBgPath = null
+                                            resetBg = true
+                                        }
+                                    ) {
+                                        Text("إزالة", color = LiveCrimson)
+                                    }
+                                }
+                            }
+                        }
+
+                        if (bgPreviewFile != null) {
+                            Text(
+                                text = "تعتيم الخلفية لوضوح الأسماء: ${(dimDraft * 100).toInt()}%",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = colors.onSurfaceVariant
+                            )
+                            Slider(
+                                value = dimDraft,
+                                onValueChange = { dimDraft = it.coerceIn(0.25f, 0.90f) },
+                                valueRange = 0.25f..0.90f
+                            )
+                        }
+                    }
+                }
 
                 TaraqqubTactileButton(
                     text = "حفظ",
@@ -805,7 +933,13 @@ fun LiveBoardScreen(
                             pendingLogoPath != null -> pendingLogoPath
                             else -> null
                         }
+                        val finalBg = when {
+                            resetBg -> ""
+                            pendingBgPath != null -> pendingBgPath
+                            else -> null
+                        }
                         onSaveStreamBrand(nameDraft, finalLogo)
+                        onSaveAudienceBackground(finalBg, dimDraft)
                         showBrandSheet = false
                     },
                     containerColor = PalmEmerald,
@@ -818,15 +952,52 @@ fun LiveBoardScreen(
     }
 }
 
-private suspend fun copyImageUriToInternalStorage(context: Context, uri: Uri): String? =
-    withContext(Dispatchers.IO) {
-        runCatching {
-            val destFile = File(context.filesDir, "stream_logo_${System.currentTimeMillis()}.jpg")
-            context.contentResolver.openInputStream(uri)?.use { input ->
-                destFile.outputStream().use { output ->
-                    input.copyTo(output)
-                }
-            } ?: return@withContext null
+private suspend fun copyDownsampledImageToInternalStorage(
+    context: Context,
+    uri: Uri,
+    filePrefix: String,
+    maxDimensionPx: Int,
+    quality: Int
+): String? = withContext(Dispatchers.IO) {
+    runCatching {
+        val boundsOpts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        context.contentResolver.openInputStream(uri)?.use { stream ->
+            BitmapFactory.decodeStream(stream, null, boundsOpts)
+        }
+        val origW = boundsOpts.outWidth
+        val origH = boundsOpts.outHeight
+        if (origW <= 0 || origH <= 0) return@withContext null
+
+        var sampleSize = 1
+        while ((origW / sampleSize) > maxDimensionPx * 2 || (origH / sampleSize) > maxDimensionPx * 2) {
+            sampleSize *= 2
+        }
+
+        val decodeOpts = BitmapFactory.Options().apply { inSampleSize = sampleSize }
+        val decoded = context.contentResolver.openInputStream(uri)?.use { stream ->
+            BitmapFactory.decodeStream(stream, null, decodeOpts)
+        } ?: return@withContext null
+
+        val maxSide = maxOf(decoded.width, decoded.height)
+        val finalBitmap = if (maxSide > maxDimensionPx) {
+            val scale = maxDimensionPx.toFloat() / maxSide.toFloat()
+            val targetW = (decoded.width * scale).toInt().coerceAtLeast(1)
+            val targetH = (decoded.height * scale).toInt().coerceAtLeast(1)
+            Bitmap.createScaledBitmap(decoded, targetW, targetH, true).also {
+                if (it != decoded) decoded.recycle()
+            }
+        } else {
+            decoded
+        }
+
+        val destFile = File(context.filesDir, "${filePrefix}_${System.currentTimeMillis()}.jpg")
+        try {
+            destFile.outputStream().use { out ->
+                finalBitmap.compress(Bitmap.CompressFormat.JPEG, quality.coerceIn(60, 95), out)
+            }
             destFile.absolutePath
-        }.getOrNull()
-    }
+        } finally {
+            finalBitmap.recycle()
+        }
+    }.getOrNull()
+}

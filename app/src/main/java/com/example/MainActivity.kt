@@ -13,8 +13,6 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.core.view.WindowInsetsControllerCompat
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
@@ -28,6 +26,7 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -38,6 +37,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -45,6 +45,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.History
@@ -84,45 +85,48 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.credentials.CredentialManager
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import com.example.auth.deleteCurrentFirebaseAccount
 import com.example.auth.signOutUser
 import com.example.data.firestore.TaraqqubRepository
 import com.example.data.live.DefaultTikTokLiveGateway
+import com.example.data.model.AppAppearance
 import com.example.data.model.LiveConnectionStatus
 import com.example.data.model.UiState
 import com.example.data.model.UserProfile
 import com.example.data.security.SecurePrefs
 import com.example.domain.ArabicNormalizer
+import com.example.domain.buildAudiencePresentation
 import com.example.ui.components.TaraqqubSplashOverlay
 import com.example.ui.screens.AuthScreen
+import com.example.ui.screens.BroadcastAudienceScreen
+import com.example.ui.screens.EntryConsentScreen
 import com.example.ui.screens.HistoryScreen
 import com.example.ui.screens.LiveBoardScreen
 import com.example.ui.screens.QueueScreen
 import com.example.ui.screens.SettingsScreen
 import com.example.ui.state.LiveSessionViewModel
-import com.example.ui.theme.AlabasterCanvas
 import com.example.ui.theme.CamelGoldDeep
 import com.example.ui.theme.CamelGoldSoft
 import com.example.ui.theme.PalmEmerald
-import com.example.ui.theme.SandBorder
-import com.example.ui.theme.SandstoneMuted
-import com.example.ui.theme.SurfaceIvory
 import com.example.ui.theme.TaraqqubTheme
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
-import com.example.ui.theme.EspressoInk
-import com.example.ui.theme.UmberSecondary
 import com.google.firebase.Firebase
 import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
+import kotlinx.coroutines.launch
 
 private enum class TaraqqubDestination(
     val routeTag: String,
@@ -146,19 +150,28 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge(
-            statusBarStyle = SystemBarStyle.light(
+            statusBarStyle = SystemBarStyle.auto(
                 android.graphics.Color.TRANSPARENT,
                 android.graphics.Color.TRANSPARENT
             ),
-            navigationBarStyle = SystemBarStyle.light(
+            navigationBarStyle = SystemBarStyle.auto(
                 android.graphics.Color.TRANSPARENT,
                 android.graphics.Color.TRANSPARENT
             )
         )
         setContent {
-            TaraqqubTheme {
+            val securePrefs = remember { SecurePrefs(applicationContext) }
+            var appearance by remember { mutableStateOf(securePrefs.getAppearance()) }
+            TaraqqubTheme(appearance = appearance) {
                 CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
-                    TaraqqubAppRoot()
+                    TaraqqubAppRoot(
+                        securePrefs = securePrefs,
+                        appearance = appearance,
+                        onAppearanceChange = { next ->
+                            securePrefs.setAppearance(next)
+                            appearance = next
+                        }
+                    )
                 }
             }
         }
@@ -166,7 +179,11 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-private fun TaraqqubAppRoot() {
+private fun TaraqqubAppRoot(
+    securePrefs: SecurePrefs,
+    appearance: AppAppearance,
+    onAppearanceChange: (AppAppearance) -> Unit
+) {
     val context = LocalContext.current
     val firebaseReady = remember {
         runCatching {
@@ -177,6 +194,10 @@ private fun TaraqqubAppRoot() {
     if (!firebaseReady) {
         FirebaseNotConfiguredScreen()
         return
+    }
+
+    var consentAccepted by remember {
+        mutableStateOf(securePrefs.getConsentAcceptedVersion() >= SecurePrefs.CURRENT_CONSENT_VERSION)
     }
     var currentUser by remember { mutableStateOf(Firebase.auth.currentUser) }
     var pendingTiktokHandle by rememberSaveable { mutableStateOf("") }
@@ -208,11 +229,18 @@ private fun TaraqqubAppRoot() {
     }
 
     val user = currentUser
+    val verifiedUser = user?.takeIf { it.isEmailVerified }
     val view = LocalView.current
-    DisposableEffect(user == null) {
+    val isAppDark = when (appearance) {
+        AppAppearance.DARK -> true
+        AppAppearance.LIGHT -> false
+        AppAppearance.SYSTEM -> isSystemInDarkTheme()
+    }
+    DisposableEffect(verifiedUser == null, consentAccepted, isAppDark) {
         val window = context.findActivity()?.window
         if (window != null) {
-            WindowInsetsControllerCompat(window, view).isAppearanceLightStatusBars = false
+            val useDarkTop = !consentAccepted || verifiedUser == null || isAppDark
+            WindowInsetsControllerCompat(window, view).isAppearanceLightStatusBars = !useDarkTop
         }
         onDispose {}
     }
@@ -220,37 +248,51 @@ private fun TaraqqubAppRoot() {
     var showSplash by rememberSaveable { mutableStateOf(true) }
 
     Box(modifier = Modifier.fillMaxSize()) {
-        if (user == null) {
-            AuthScreen(
-                onAuthSuccess = { handle ->
-                    pendingTiktokHandle = handle
-                    currentUser = Firebase.auth.currentUser
-                },
-                onOpenDeveloperTikTok = { openSafeHttpsUrl(UserProfile.DEFAULT_DEV_TIKTOK_URL) }
-            )
-        } else {
-            val uid = user.uid
-            key(uid) {
-                val viewModel: LiveSessionViewModel = viewModel(
-                    key = uid,
-                    factory = viewModelFactory {
-                        initializer {
-                            LiveSessionViewModel(
-                                userId = uid,
-                                displayName = user.displayName ?: "مضيف ترقب",
-                                email = user.email ?: "",
-                                initialTiktokUsername = pendingTiktokHandle,
-                                repository = TaraqqubRepository(context.applicationContext),
-                                liveGateway = DefaultTikTokLiveGateway(),
-                                securePrefs = SecurePrefs(context.applicationContext)
-                            )
-                        }
+        when {
+            !consentAccepted -> {
+                EntryConsentScreen(
+                    onAccepted = {
+                        securePrefs.setConsentAcceptedVersion(SecurePrefs.CURRENT_CONSENT_VERSION)
+                        consentAccepted = true
                     }
                 )
-                TaraqqubAuthenticatedShell(
-                    viewModel = viewModel,
-                    onOpenSafeHttpsUrl = openSafeHttpsUrl
+            }
+            verifiedUser == null -> {
+                AuthScreen(
+                    onAuthSuccess = { handle ->
+                        pendingTiktokHandle = handle
+                        currentUser = Firebase.auth.currentUser
+                    },
+                    onOpenDeveloperTikTok = { openSafeHttpsUrl(UserProfile.DEFAULT_DEV_TIKTOK_URL) }
                 )
+            }
+            else -> {
+                val uid = verifiedUser.uid
+                key(uid) {
+                    val viewModel: LiveSessionViewModel = viewModel(
+                        key = uid,
+                        factory = viewModelFactory {
+                            initializer {
+                                LiveSessionViewModel(
+                                    userId = uid,
+                                    displayName = verifiedUser.displayName ?: "مضيف ترقب",
+                                    email = verifiedUser.email ?: "",
+                                    initialTiktokUsername = pendingTiktokHandle,
+                                    repository = TaraqqubRepository(context.applicationContext),
+                                    liveGateway = DefaultTikTokLiveGateway(),
+                                    securePrefs = securePrefs
+                                )
+                            }
+                        }
+                    )
+                    TaraqqubAuthenticatedShell(
+                        viewModel = viewModel,
+                        appearance = appearance,
+                        isAppDark = isAppDark,
+                        onAppearanceChange = onAppearanceChange,
+                        onOpenSafeHttpsUrl = openSafeHttpsUrl
+                    )
+                }
             }
         }
 
@@ -264,14 +306,19 @@ private fun TaraqqubAppRoot() {
 @Composable
 private fun TaraqqubAuthenticatedShell(
     viewModel: LiveSessionViewModel,
+    appearance: AppAppearance,
+    isAppDark: Boolean,
+    onAppearanceChange: (AppAppearance) -> Unit,
     onOpenSafeHttpsUrl: (String) -> Unit
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val credentialManager = remember { CredentialManager.create(context) }
     val snackbarHostState = remember { SnackbarHostState() }
+    val colors = MaterialTheme.colorScheme
 
     var currentDest by rememberSaveable { mutableStateOf(TaraqqubDestination.LIVE) }
+    var audienceMode by rememberSaveable { mutableStateOf(false) }
 
     val liveState by viewModel.liveState.collectAsStateWithLifecycle()
     val profileUiState by viewModel.profileState.collectAsStateWithLifecycle()
@@ -281,6 +328,11 @@ private fun TaraqqubAuthenticatedShell(
     val profile = (profileUiState as? UiState.Success)?.data ?: UserProfile()
     val queueItems = (queueUiState as? UiState.Success)?.data.orEmpty()
     val rounds = (roundsUiState as? UiState.Success)?.data.orEmpty()
+
+    val queueLoading = queueUiState is UiState.Loading
+    val queueError = (queueUiState as? UiState.Error)?.message
+    val roundsLoading = roundsUiState is UiState.Loading
+    val roundsError = (roundsUiState as? UiState.Error)?.message
 
     // Apply optional hardware FLAG_SECURE screenshot/recording protection live
     DisposableEffect(liveState.screenPrivacyEnabled) {
@@ -295,8 +347,9 @@ private fun TaraqqubAuthenticatedShell(
         }
     }
 
-    // Keep screen awake during active live sessions or auto-reconnect so Android does not drop the socket
-    val keepScreenOn = liveState.roundRunning ||
+    // Keep screen awake during active live sessions or auto-reconnect
+    val keepScreenOn = audienceMode ||
+        liveState.roundRunning ||
         liveState.connectionStatus == LiveConnectionStatus.CONNECTED_LIVE ||
         liveState.connectionStatus == LiveConnectionStatus.CONNECTED_SIMULATION ||
         liveState.connectionStatus == LiveConnectionStatus.CONNECTING
@@ -318,13 +371,14 @@ private fun TaraqqubAuthenticatedShell(
         }
     }
 
-    BackHandler(enabled = currentDest != TaraqqubDestination.LIVE) {
-        currentDest = TaraqqubDestination.LIVE
+    BackHandler(enabled = audienceMode || currentDest != TaraqqubDestination.LIVE) {
+        if (audienceMode) audienceMode = false
+        else currentDest = TaraqqubDestination.LIVE
     }
 
-    // Edge-to-edge contrast: white status icons on Midnight Lapis stage (LIVE), dark icons on light tabs
+    // Edge-to-edge status bar contrast
     val view = LocalView.current
-    val isDarkTop = currentDest == TaraqqubDestination.LIVE
+    val isDarkTop = audienceMode || currentDest == TaraqqubDestination.LIVE || isAppDark
     DisposableEffect(isDarkTop) {
         val window = context.findActivity()?.window
         if (window != null) {
@@ -333,19 +387,47 @@ private fun TaraqqubAuthenticatedShell(
         onDispose {}
     }
 
+    if (audienceMode) {
+        val presentation = remember(
+            liveState,
+            queueItems,
+            profile
+        ) {
+            buildAudiencePresentation(
+                state = liveState,
+                queue = queueItems,
+                profile = profile,
+                backgroundPath = liveState.audienceBackgroundPath,
+                backgroundDim = liveState.audienceDim
+            )
+        }
+        BroadcastAudienceScreen(
+            presentation = presentation,
+            showAvatars = profile.showAvatars,
+            onStart = viewModel::startOrResumeRound,
+            onFinish = viewModel::completeRoundAndAdvance,
+            onNext = {
+                val nextIdx = (liveState.activeQueueIndex + 1).coerceAtMost((queueItems.size - 1).coerceAtLeast(0))
+                if (queueItems.isNotEmpty()) viewModel.selectQueueIndex(nextIdx)
+            },
+            onExit = { audienceMode = false }
+        )
+        return
+    }
+
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val useNavigationRail = maxWidth >= 600.dp
 
         Scaffold(
             modifier = Modifier.fillMaxSize(),
-            containerColor = AlabasterCanvas,
+            containerColor = colors.background,
             contentWindowInsets = WindowInsets(0, 0, 0, 0),
             snackbarHost = {
                 SnackbarHost(
                     hostState = snackbarHostState,
                     modifier = Modifier
                         .navigationBarsPadding()
-                        .padding(bottom = if (useNavigationRail) 12.dp else 82.dp)
+                        .padding(bottom = if (useNavigationRail) 12.dp else 88.dp)
                 )
             }
         ) { innerPadding ->
@@ -357,7 +439,7 @@ private fun TaraqqubAuthenticatedShell(
                 Row(modifier = Modifier.fillMaxSize()) {
                     if (useNavigationRail) {
                         NavigationRail(
-                            containerColor = SurfaceIvory,
+                            containerColor = colors.surface,
                             modifier = Modifier.windowInsetsPadding(WindowInsets.navigationBars)
                         ) {
                             TaraqqubDestination.entries.forEach { dest ->
@@ -374,10 +456,10 @@ private fun TaraqqubAuthenticatedShell(
                                     label = { Text(dest.label) },
                                     colors = NavigationRailItemDefaults.colors(
                                         selectedIconColor = CamelGoldDeep,
-                                        selectedTextColor = PalmEmerald,
+                                        selectedTextColor = colors.primary,
                                         indicatorColor = CamelGoldSoft,
-                                        unselectedIconColor = SandstoneMuted,
-                                        unselectedTextColor = SandstoneMuted
+                                        unselectedIconColor = colors.onSurfaceVariant,
+                                        unselectedTextColor = colors.onSurfaceVariant
                                     ),
                                     modifier = Modifier.testTag(dest.routeTag)
                                 )
@@ -409,7 +491,9 @@ private fun TaraqqubAuthenticatedShell(
                                 onCompleteAndAdvance = viewModel::completeRoundAndAdvance,
                                 onNavigateToQueue = { currentDest = TaraqqubDestination.QUEUE },
                                 onSelectDisplayMode = viewModel::setWinnerDisplayMode,
-                                onSaveStreamBrand = viewModel::saveStreamBrand
+                                onSaveStreamBrand = viewModel::saveStreamBrand,
+                                onSaveAudienceBackground = viewModel::saveAudienceBackground,
+                                onOpenAudienceScreen = { audienceMode = true }
                             )
 
                             TaraqqubDestination.QUEUE -> QueueScreen(
@@ -425,19 +509,23 @@ private fun TaraqqubAuthenticatedShell(
                                 onActivateItem = { idx ->
                                     viewModel.selectQueueIndex(idx)
                                     currentDest = TaraqqubDestination.LIVE
-                                }
+                                },
+                                isLoading = queueLoading,
+                                errorMessage = queueError
                             )
 
                             TaraqqubDestination.HISTORY -> HistoryScreen(
                                 rounds = rounds,
-                                onDeleteRound = viewModel::deleteRoundHistory
+                                onDeleteRound = viewModel::deleteRoundHistory,
+                                isLoading = roundsLoading,
+                                errorMessage = roundsError
                             )
 
                             TaraqqubDestination.SETTINGS -> SettingsScreen(
                                 profile = profile,
                                 screenPrivacyEnabled = liveState.screenPrivacyEnabled,
                                 isDeletingData = liveState.isDeletingAccountData,
-                                initialApiKey = remember { viewModel.loadBridgeApiKey() },
+                                initialApiKey = liveState.bridgeApiKeyCached,
                                 onToggleSetting = viewModel::updateToggleSetting,
                                 onToggleScreenPrivacy = viewModel::setScreenPrivacyEnabled,
                                 onSaveConnectionSettings = viewModel::saveConnectionSettings,
@@ -455,20 +543,48 @@ private fun TaraqqubAuthenticatedShell(
                                     signOutUser(credentialManager, scope)
                                 },
                                 onDeleteAllData = {
-                                    viewModel.deleteAllUserDataAndSignOut {
-                                        signOutUser(credentialManager, scope)
-                                    }
+                                    viewModel.deleteAllUserDataAndSignOut(
+                                        onDeleteAuthAccount = {
+                                            deleteCurrentFirebaseAccount(credentialManager)
+                                        },
+                                        onComplete = {
+                                            Toast.makeText(context, "تم حذف حسابك وجميع بياناتك نهائياً", Toast.LENGTH_LONG).show()
+                                        },
+                                        onRequiresRecentLogin = {
+                                            signOutUser(credentialManager, scope)
+                                        }
+                                    )
                                 },
                                 matchingOptions = liveState.matchingOptions,
                                 onUpdateMatchingOptions = viewModel::updateMatchingOptions,
                                 roundWinnerLimit = liveState.roundWinnerLimit,
-                                onUpdateRoundWinnerLimit = viewModel::updateRoundWinnerLimit
+                                onUpdateRoundWinnerLimit = viewModel::updateRoundWinnerLimit,
+                                appearance = appearance,
+                                onAppearanceChange = onAppearanceChange,
+                                isSubmittingSupport = liveState.isSubmittingSupport,
+                                onSubmitSupportReport = { category, message, onSuccess ->
+                                    viewModel.submitSupportReport(
+                                        category = category,
+                                        message = message,
+                                        appVersion = BuildConfig.VERSION_NAME
+                                    ) { result ->
+                                        result.onSuccess { refId ->
+                                            onSuccess(refId)
+                                        }.onFailure { err ->
+                                            scope.launch {
+                                                snackbarHostState.showSnackbar(
+                                                    err.localizedMessage ?: "تعذّر إرسال البلاغ حالياً"
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
                             )
                         }
                     }
                 }
 
-                // Airy Floating Pill Bottom Navigation Bar (Iraqi Lapis & Terracotta aesthetic)
+                // Airy Floating Pill Bottom Navigation Bar with clear visible Arabic labels
                 if (!useNavigationRail) {
                     FloatingPillBottomBar(
                         currentDest = currentDest,
@@ -476,7 +592,7 @@ private fun TaraqqubAuthenticatedShell(
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
                             .navigationBarsPadding()
-                            .padding(horizontal = 24.dp, vertical = 14.dp)
+                            .padding(horizontal = 16.dp, vertical = 12.dp)
                     )
                 }
             }
@@ -490,24 +606,25 @@ private fun FloatingPillBottomBar(
     onSelect: (TaraqqubDestination) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val colors = MaterialTheme.colorScheme
     Surface(
         modifier = modifier
             .fillMaxWidth()
-            .height(62.dp)
+            .heightIn(min = 66.dp)
             .shadow(
                 elevation = 14.dp,
-                shape = CircleShape,
+                shape = RoundedCornerShape(30.dp),
                 ambientColor = PalmEmerald.copy(alpha = 0.18f),
                 spotColor = PalmEmerald.copy(alpha = 0.18f)
             ),
-        shape = CircleShape,
-        color = SurfaceIvory.copy(alpha = 0.98f),
-        border = BorderStroke(1.dp, SandBorder)
+        shape = RoundedCornerShape(30.dp),
+        color = colors.surface.copy(alpha = 0.98f),
+        border = BorderStroke(1.dp, colors.outline)
     ) {
         Row(
             modifier = Modifier
-                .fillMaxSize()
-                .padding(horizontal = 8.dp),
+                .fillMaxWidth()
+                .padding(horizontal = 6.dp, vertical = 6.dp),
             horizontalArrangement = Arrangement.SpaceEvenly,
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -519,31 +636,42 @@ private fun FloatingPillBottomBar(
                     label = "pill_bg"
                 )
                 val iconTint by animateColorAsState(
-                    targetValue = if (selected) CamelGoldDeep else PalmEmerald.copy(alpha = 0.62f),
+                    targetValue = if (selected) CamelGoldDeep else colors.onSurfaceVariant,
                     animationSpec = tween(200),
                     label = "pill_tint"
                 )
                 val iconScale by animateFloatAsState(
-                    targetValue = if (selected) 1.08f else 1f,
+                    targetValue = if (selected) 1.06f else 1f,
                     animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy),
                     label = "pill_scale"
                 )
-                Box(
+                Column(
                     modifier = Modifier
-                        .size(48.dp)
-                        .clip(CircleShape)
+                        .weight(1f)
+                        .heightIn(min = 50.dp)
+                        .clip(RoundedCornerShape(22.dp))
                         .background(bgColor)
                         .clickable { onSelect(dest) }
+                        .padding(vertical = 5.dp, horizontal = 4.dp)
                         .testTag(dest.routeTag),
-                    contentAlignment = Alignment.Center
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically)
                 ) {
                     Icon(
                         imageVector = if (selected) dest.selectedIcon else dest.unselectedIcon,
                         contentDescription = dest.label,
                         tint = iconTint,
                         modifier = Modifier
-                            .size(24.dp)
+                            .size(21.dp)
                             .scale(iconScale)
+                    )
+                    Text(
+                        text = dest.label,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = iconTint,
+                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }
@@ -553,10 +681,11 @@ private fun FloatingPillBottomBar(
 
 @Composable
 private fun FirebaseNotConfiguredScreen() {
+    val colors = MaterialTheme.colorScheme
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(AlabasterCanvas)
+            .background(colors.background)
             .statusBarsPadding()
             .navigationBarsPadding()
             .padding(24.dp),
@@ -564,9 +693,9 @@ private fun FirebaseNotConfiguredScreen() {
     ) {
         Surface(
             modifier = Modifier.fillMaxWidth(),
-            shape = androidx.compose.foundation.shape.RoundedCornerShape(24.dp),
-            color = SurfaceIvory,
-            border = BorderStroke(1.dp, SandBorder)
+            shape = RoundedCornerShape(24.dp),
+            color = colors.surface,
+            border = BorderStroke(1.dp, colors.outline)
         ) {
             Column(
                 modifier = Modifier
@@ -591,21 +720,21 @@ private fun FirebaseNotConfiguredScreen() {
                 Text(
                     text = "إعداد Firebase غير مكتمل",
                     style = MaterialTheme.typography.titleLarge,
-                    color = EspressoInk,
+                    color = colors.onSurface,
                     fontWeight = FontWeight.Bold,
                     textAlign = TextAlign.Center
                 )
                 Text(
                     text = "تم بناء هذه النسخة دون ملف google-services.json. لتفعيل تسجيل الدخول ومزامنة السحابة، أضف ملف الإعدادات الرسمي من مشروع Firebase إلى المجلد app/ ثم أعد البناء.",
                     style = MaterialTheme.typography.bodyMedium,
-                    color = UmberSecondary,
+                    color = colors.onSurfaceVariant,
                     textAlign = TextAlign.Center
                 )
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
                     text = "لم تُستخدم أي مفاتيح وهمية حفاظاً على أمان التطبيق.",
                     style = MaterialTheme.typography.bodySmall,
-                    color = PalmEmerald,
+                    color = colors.primary,
                     fontWeight = FontWeight.Medium,
                     textAlign = TextAlign.Center
                 )
@@ -613,4 +742,3 @@ private fun FirebaseNotConfiguredScreen() {
         }
     }
 }
-

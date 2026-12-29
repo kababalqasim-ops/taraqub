@@ -53,7 +53,7 @@ document.querySelector('#replay')?.addEventListener('click', () => {
 });
 document.querySelector('#copy-package')?.addEventListener('click', async () => {
   const status = document.querySelector('#copy-status');
-  try { await navigator.clipboard.writeText('app.taraqub.android'); status.textContent = 'تم النسخ.'; }
+  try { await navigator.clipboard.writeText('com.aistudio.taraqqub.rkaqzv'); status.textContent = 'تم النسخ.'; }
   catch { status.textContent = 'انسخ المعرف من النص أعلاه.'; }
 });
 // Only approved real release URLs on the matching provider can replace the pending state.

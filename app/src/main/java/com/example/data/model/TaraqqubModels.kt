@@ -45,11 +45,32 @@ enum class LiveConnectionStatus {
     ERROR
 }
 
+enum class AppAppearance(val label: String) {
+    SYSTEM("حسب النظام"),
+    LIGHT("فاتح"),
+    DARK("داكن");
+
+    companion object {
+        fun fromRaw(raw: String?): AppAppearance =
+            entries.firstOrNull { it.name.equals(raw, ignoreCase = true) } ?: SYSTEM
+    }
+}
+
+enum class SupportCategory(val label: String) {
+    BUG("خلل تقني"),
+    CONNECTION("مشكلة اتصال البث"),
+    ACCOUNT("الحساب والدخول"),
+    SUGGESTION("اقتراح تطوير"),
+    OTHER("أخرى");
+}
+
 enum class WinnerDisplayMode(val label: String) {
     PYRAMID("هرمي"),
     SEQUENCE("تسلسلي"),
     CHAMPION("البطل"),
-    GRID("شبكة");
+    GRID("شبكة"),
+    STRIP("شريط"),
+    AUTO_SIZE("تلقائي");
 
     companion object {
         fun fromRaw(raw: String?): WinnerDisplayMode =

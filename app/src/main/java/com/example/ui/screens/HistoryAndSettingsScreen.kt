@@ -35,15 +35,19 @@ import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.filled.Policy
 import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.Science
 import androidx.compose.material.icons.filled.Speed
+import androidx.compose.material.icons.filled.SupportAgent
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -73,8 +77,10 @@ import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.firestore.TaraqqubRepository
+import com.example.data.model.AppAppearance
 import com.example.data.model.RoundHistory
 import com.example.data.model.RoundMode
+import com.example.data.model.SupportCategory
 import com.example.data.model.UserProfile
 import com.example.domain.ArabicMatchingOptions
 import com.example.domain.ArabicNormalizer
@@ -82,7 +88,10 @@ import com.example.domain.FastestAnswerStat
 import com.example.domain.RoundAnalytics
 import com.example.domain.TopAnswererStat
 import com.example.ui.components.DeveloperAttributionFooter
+import com.example.ui.components.LegalDocumentDialog
+import com.example.ui.components.LegalDocumentType
 import com.example.ui.components.RankNumberBadge
+import com.example.ui.components.SupportCenterSheet
 import com.example.ui.components.TaraqqubTactileButton
 import com.example.ui.components.formatDeltaSeconds
 import com.example.ui.theme.AlabasterCanvas
@@ -109,8 +118,11 @@ import kotlinx.coroutines.delay
 fun HistoryScreen(
     rounds: List<RoundHistory>,
     onDeleteRound: (String) -> Unit,
+    isLoading: Boolean = false,
+    errorMessage: String? = null,
     modifier: Modifier = Modifier
 ) {
+    val colors = MaterialTheme.colorScheme
     // Live ticker so expired rounds (>30 min) disappear immediately even while screen stays open
     var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) {
@@ -133,7 +145,7 @@ fun HistoryScreen(
     LazyColumn(
         modifier = modifier
             .fillMaxSize()
-            .background(AlabasterCanvas)
+            .background(colors.background)
             .statusBarsPadding(),
         contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 12.dp, bottom = 104.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -142,7 +154,7 @@ fun HistoryScreen(
             Text(
                 text = "سجل الأسئلة",
                 style = MaterialTheme.typography.displaySmall,
-                color = EspressoInk
+                color = colors.onBackground
             )
         }
 
@@ -186,14 +198,50 @@ fun HistoryScreen(
             }
         }
 
-        if (showAnalytics) {
+        if (isLoading && visibleRounds.isEmpty()) {
+            item {
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(22.dp),
+                    color = colors.surface,
+                    border = BorderStroke(1.dp, colors.outline)
+                ) {
+                    Column(
+                        modifier = Modifier.padding(28.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        CircularProgressIndicator(color = colors.primary)
+                        Text("جارٍ تحميل سجل الأسئلة...", style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
+                    }
+                }
+            }
+        } else if (!errorMessage.isNullOrBlank() && visibleRounds.isEmpty()) {
+            item {
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(22.dp),
+                    color = colors.errorContainer,
+                    border = BorderStroke(1.dp, colors.error.copy(alpha = 0.35f))
+                ) {
+                    Column(
+                        modifier = Modifier.padding(24.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text("تعذّر تحميل سجل الأسئلة", style = MaterialTheme.typography.titleMedium, color = colors.error, fontWeight = FontWeight.Bold)
+                        Text(errorMessage, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                    }
+                }
+            }
+        } else if (showAnalytics) {
             if (analytics.isEmpty) {
                 item {
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(22.dp),
-                        color = SurfaceIvory,
-                        border = BorderStroke(1.dp, SandBorder)
+                        color = colors.surface,
+                        border = BorderStroke(1.dp, colors.outline)
                     ) {
                         Column(
                             modifier = Modifier.padding(28.dp),
@@ -201,7 +249,7 @@ fun HistoryScreen(
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             Icon(Icons.Filled.EmojiEvents, contentDescription = null, tint = CamelGold, modifier = Modifier.size(36.dp))
-                            Text("لا توجد بيانات بعد", style = MaterialTheme.typography.titleLarge, color = EspressoInk)
+                            Text("لا توجد بيانات بعد", style = MaterialTheme.typography.titleLarge, color = colors.onSurface)
                         }
                     }
                 }
@@ -504,8 +552,13 @@ fun SettingsScreen(
     onUpdateMatchingOptions: (ArabicMatchingOptions) -> Unit = {},
     roundWinnerLimit: Int = 200,
     onUpdateRoundWinnerLimit: (Int) -> Unit = {},
+    appearance: AppAppearance = AppAppearance.SYSTEM,
+    onAppearanceChange: (AppAppearance) -> Unit = {},
+    isSubmittingSupport: Boolean = false,
+    onSubmitSupportReport: (SupportCategory, String, (String) -> Unit) -> Unit = { _, _, _ -> },
     modifier: Modifier = Modifier
 ) {
+    val colors = MaterialTheme.colorScheme
     var tiktokDraft by remember(profile.tiktokUsername) { mutableStateOf(profile.tiktokUsername) }
     var wssUrlDraft by remember(profile.wssBridgeUrl) { mutableStateOf(profile.wssBridgeUrl) }
     var apiKeyDraft by remember(initialApiKey) { mutableStateOf(initialApiKey) }
@@ -515,6 +568,8 @@ fun SettingsScreen(
     var showPrivateTab by remember { mutableStateOf(false) }
     var showServerTab by remember { mutableStateOf(false) }
     var showDeleteConfirm by remember { mutableStateOf(false) }
+    var activeLegalDoc by remember { mutableStateOf<LegalDocumentType?>(null) }
+    var showSupportSheet by remember { mutableStateOf(false) }
     var ignoredWordsDraft by remember(matchingOptions.ignoredWords) {
         mutableStateOf(matchingOptions.ignoredWords.joinToString("، "))
     }
@@ -543,13 +598,117 @@ fun SettingsScreen(
     LazyColumn(
         modifier = modifier
             .fillMaxSize()
-            .background(AlabasterCanvas)
+            .background(colors.background)
             .statusBarsPadding(),
         contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 12.dp, bottom = 108.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         item {
-            Text("الإعدادات", style = MaterialTheme.typography.displaySmall, color = EspressoInk)
+            Text("الإعدادات", style = MaterialTheme.typography.displaySmall, color = colors.onBackground)
+        }
+
+        // Appearance Mode Selector (Light / Dark / System)
+        item {
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(20.dp),
+                color = colors.surface,
+                border = BorderStroke(1.dp, colors.outline)
+            ) {
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(Icons.Filled.Palette, contentDescription = null, tint = colors.primary, modifier = Modifier.size(20.dp))
+                        Text("مظهر التطبيق", style = MaterialTheme.typography.titleMedium, color = colors.onSurface, fontWeight = FontWeight.Bold)
+                    }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(colors.surfaceVariant, RoundedCornerShape(14.dp))
+                            .padding(4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        AppAppearance.entries.forEach { option ->
+                            val selected = option == appearance
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .background(
+                                        if (selected) colors.surface else Color.Transparent,
+                                        RoundedCornerShape(10.dp)
+                                    )
+                                    .clickable { onAppearanceChange(option) }
+                                    .padding(vertical = 10.dp)
+                                    .testTag("appearance_${option.name.lowercase()}"),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = option.label,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = if (selected) colors.primary else colors.onSurfaceVariant,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Legal Documents & Support Center
+        item {
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(20.dp),
+                color = colors.surface,
+                border = BorderStroke(1.dp, colors.outline)
+            ) {
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(Icons.Filled.Policy, contentDescription = null, tint = colors.primary, modifier = Modifier.size(20.dp))
+                        Text("القانونية والدعم", style = MaterialTheme.typography.titleMedium, color = colors.onSurface, fontWeight = FontWeight.Bold)
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        LegalDocumentType.entries.forEach { doc ->
+                            TextButton(
+                                onClick = { activeLegalDoc = doc },
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Text(
+                                    text = when (doc) {
+                                        LegalDocumentType.TERMS -> "الاستخدام"
+                                        LegalDocumentType.PRIVACY -> "الخصوصية"
+                                        LegalDocumentType.RIGHTS -> "الحقوق"
+                                    },
+                                    style = MaterialTheme.typography.labelMedium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
+                    TaraqqubTactileButton(
+                        text = "مركز الدعم والبلاغات",
+                        onClick = { showSupportSheet = true },
+                        leadingIcon = Icons.Filled.SupportAgent,
+                        containerColor = colors.primaryContainer,
+                        contentColor = colors.onPrimaryContainer,
+                        height = 48.dp,
+                        modifier = Modifier.testTag("open_support_center_button")
+                    )
+                }
+            }
         }
 
         // Shareable Automatic Multi-Server Speed Card (no URLs or keys shown)
@@ -1189,7 +1348,7 @@ fun SettingsScreen(
                                         color = OchreSoft
                                     ) {
                                         Text(
-                                            text = "ملاحظة: قراءة تعليقات البث المباشر تعتمد على خوادم WSS وسيطة من طرف ثالث وليست واجهة رسمية عامة من TikTok؛ ويتم ترتيب وصول التعليقات حسب لحظة استلامها، بينما تُحفظ أوقات سجل الجولات بوقت خادم Firestore.",
+                                            text = "ملاحظة: قراءة تعليقات البث المباشر تعتمد على خوادم WSS وسيطة من طرف ثالث وليست واجهة رسمية عامة من TikTok؛ ويتم ترتيب وصول التعليقات حسب لحظة استلامها، بينما تُحفظ أوقات سجل الأسئلة بوقت خادم Firestore.",
                                             modifier = Modifier.padding(10.dp),
                                             style = MaterialTheme.typography.bodySmall,
                                             color = UmberSecondary
@@ -1251,15 +1410,15 @@ fun SettingsScreen(
     if (showDeleteConfirm) {
         AlertDialog(
             onDismissRequest = { showDeleteConfirm = false },
-            containerColor = SurfaceIvory,
+            containerColor = colors.surface,
             title = {
-                Text("حذف جميع البيانات نهائياً؟", style = MaterialTheme.typography.headlineSmall, color = EspressoInk)
+                Text("حذف جميع البيانات والحساب نهائياً؟", style = MaterialTheme.typography.headlineSmall, color = colors.onSurface)
             },
             text = {
                 Text(
-                    "سيتم حذف طابور الإجابات وسجل الجولات وبيانات حسابك نهائياً ثم تسجيل الخروج.",
+                    "سيتم حذف طابور الإجابات وسجل الأسئلة وبيانات حسابك وحساب الدخول نهائياً ثم تسجيل الخروج.",
                     style = MaterialTheme.typography.bodySmall,
-                    color = UmberSecondary
+                    color = colors.onSurfaceVariant
                 )
             },
             confirmButton = {
@@ -1276,9 +1435,27 @@ fun SettingsScreen(
             },
             dismissButton = {
                 TextButton(onClick = { showDeleteConfirm = false }) {
-                    Text("إلغاء", color = UmberSecondary)
+                    Text("إلغاء", color = colors.onSurfaceVariant)
                 }
             }
+        )
+    }
+
+    activeLegalDoc?.let { doc ->
+        LegalDocumentDialog(
+            documentType = doc,
+            onDismiss = { activeLegalDoc = null }
+        )
+    }
+
+    if (showSupportSheet) {
+        SupportCenterSheet(
+            isSubmitting = isSubmittingSupport,
+            onDismiss = { showSupportSheet = false },
+            onSubmitReport = { category, message, onSuccess ->
+                onSubmitSupportReport(category, message, onSuccess)
+            },
+            onOpenDeveloperTikTok = onOpenDeveloperTikTok
         )
     }
 }

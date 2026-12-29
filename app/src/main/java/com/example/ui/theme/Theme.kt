@@ -1,19 +1,22 @@
 package com.example.ui.theme
 
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
+import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.unit.dp
+import com.example.data.model.AppAppearance
 
-private val TaraqqubLapisColorScheme = lightColorScheme(
+private val TaraqqubLapisLightScheme = lightColorScheme(
     primary = PalmEmerald,
     onPrimary = OnEmerald,
     primaryContainer = PalmEmeraldSoft,
     onPrimaryContainer = PalmEmerald,
     secondary = CamelGold,
-    onSecondary = EspressoInk,
+    onSecondary = OnEmerald,
     secondaryContainer = CamelGoldSoft,
     onSecondaryContainer = CamelGoldDeep,
     tertiary = LiveCrimson,
@@ -34,6 +37,33 @@ private val TaraqqubLapisColorScheme = lightColorScheme(
     onErrorContainer = LiveCrimson
 )
 
+private val TaraqqubMidnightDarkScheme = darkColorScheme(
+    primary = NightPrimary,
+    onPrimary = NightOnPrimary,
+    primaryContainer = NightPrimarySoft,
+    onPrimaryContainer = NightPrimary,
+    secondary = NightCopper,
+    onSecondary = NightOnPrimary,
+    secondaryContainer = NightCopperSoft,
+    onSecondaryContainer = NightCopper,
+    tertiary = NightDanger,
+    onTertiary = NightDangerSoft,
+    tertiaryContainer = NightDangerSoft,
+    onTertiaryContainer = NightDanger,
+    background = NightCanvas,
+    onBackground = NightInk,
+    surface = NightSurface,
+    onSurface = NightInk,
+    surfaceVariant = NightSurfaceAlt,
+    onSurfaceVariant = NightInkMuted,
+    outline = NightBorder,
+    outlineVariant = NightDivider,
+    error = NightDanger,
+    onError = NightDangerSoft,
+    errorContainer = NightDangerSoft,
+    onErrorContainer = NightDanger
+)
+
 val TaraqqubShapes = Shapes(
     small = RoundedCornerShape(12.dp),
     medium = RoundedCornerShape(18.dp),
@@ -42,11 +72,20 @@ val TaraqqubShapes = Shapes(
 )
 
 @Composable
-fun TaraqqubTheme(content: @Composable () -> Unit) {
+fun TaraqqubTheme(
+    appearance: AppAppearance = AppAppearance.SYSTEM,
+    content: @Composable () -> Unit
+) {
+    val useDark = when (appearance) {
+        AppAppearance.DARK -> true
+        AppAppearance.LIGHT -> false
+        AppAppearance.SYSTEM -> isSystemInDarkTheme()
+    }
     MaterialTheme(
-        colorScheme = TaraqqubLapisColorScheme,
+        colorScheme = if (useDark) TaraqqubMidnightDarkScheme else TaraqqubLapisLightScheme,
         typography = TaraqqubTypography,
         shapes = TaraqqubShapes,
         content = content
     )
 }
+

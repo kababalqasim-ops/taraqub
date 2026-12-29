@@ -8,6 +8,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -36,6 +38,7 @@ import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
@@ -88,7 +91,7 @@ import com.example.ui.theme.SurfaceIvory
 import com.example.ui.theme.SurfaceSand
 import com.example.ui.theme.UmberSecondary
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun QueueScreen(
     queueItems: List<QueueItem>,
@@ -101,18 +104,22 @@ fun QueueScreen(
     onMoveItem: (item: QueueItem, moveUp: Boolean) -> Unit,
     onDeleteItem: (item: QueueItem) -> Unit,
     onActivateItem: (index: Int) -> Unit,
+    isLoading: Boolean = false,
+    errorMessage: String? = null,
     modifier: Modifier = Modifier
 ) {
+    val colors = MaterialTheme.colorScheme
     var showEditor by remember { mutableStateOf(false) }
     var showBulkSheet by remember { mutableStateOf(false) }
     var editingItem by remember { mutableStateOf<QueueItem?>(null) }
+    var pendingDeleteItem by remember { mutableStateOf<QueueItem?>(null) }
     val locallyRevealedIds = remember { mutableStateListOf<String>() }
 
     Scaffold(
         modifier = modifier
             .fillMaxSize()
             .statusBarsPadding(),
-        containerColor = AlabasterCanvas,
+        containerColor = colors.background,
         floatingActionButton = {
             if (queueItems.size < 40) {
                 FloatingActionButton(
@@ -146,7 +153,7 @@ fun QueueScreen(
                         Text(
                             text = "طابور الإجابات",
                             style = MaterialTheme.typography.displaySmall,
-                            color = EspressoInk
+                            color = colors.onBackground
                         )
                         Surface(shape = CircleShape, color = CamelGoldSoft) {
                             Text(
@@ -243,13 +250,49 @@ fun QueueScreen(
                 }
             }
 
-            if (queueItems.isEmpty()) {
+            if (isLoading && queueItems.isEmpty()) {
                 item {
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(22.dp),
-                        color = SurfaceIvory,
-                        border = BorderStroke(1.dp, SandBorder)
+                        color = colors.surface,
+                        border = BorderStroke(1.dp, colors.outline)
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(28.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            CircularProgressIndicator(color = colors.primary)
+                            Text("جارٍ تحميل الطابور...", style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
+                        }
+                    }
+                }
+            } else if (!errorMessage.isNullOrBlank() && queueItems.isEmpty()) {
+                item {
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(22.dp),
+                        color = colors.errorContainer,
+                        border = BorderStroke(1.dp, colors.error.copy(alpha = 0.35f))
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(24.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text("تعذّر تحميل الطابور", style = MaterialTheme.typography.titleMedium, color = colors.error, fontWeight = FontWeight.Bold)
+                            Text(errorMessage, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                        }
+                    }
+                }
+            } else if (queueItems.isEmpty()) {
+                item {
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(22.dp),
+                        color = colors.surface,
+                        border = BorderStroke(1.dp, colors.outline)
                     ) {
                         Column(
                             modifier = Modifier.padding(28.dp),
@@ -361,12 +404,12 @@ fun QueueScreen(
                                 }
                             }
 
-                            Row(
+                            FlowRow(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
-                                Row {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
                                     IconButton(onClick = {
                                         if (locallyRevealedIds.contains(item.id)) locallyRevealedIds.remove(item.id)
                                         else locallyRevealedIds.add(item.id)
@@ -374,12 +417,12 @@ fun QueueScreen(
                                         Icon(
                                             imageVector = if (isRevealedHere) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
                                             contentDescription = "إظهار أو إخفاء الإجابة",
-                                            tint = if (isRevealedHere) OchreWarning else UmberSecondary,
+                                            tint = if (isRevealedHere) OchreWarning else colors.onSurfaceVariant,
                                             modifier = Modifier.size(20.dp)
                                         )
                                     }
                                     IconButton(onClick = { editingItem = item; showEditor = true }) {
-                                        Icon(Icons.Filled.Edit, contentDescription = "تعديل", tint = UmberSecondary, modifier = Modifier.size(20.dp))
+                                        Icon(Icons.Filled.Edit, contentDescription = "تعديل", tint = colors.onSurfaceVariant, modifier = Modifier.size(20.dp))
                                     }
                                     IconButton(onClick = { onMoveItem(item, true) }, enabled = idx > 0) {
                                         Icon(Icons.Filled.ArrowUpward, contentDescription = "تحريك للأعلى", modifier = Modifier.size(20.dp))
@@ -387,15 +430,15 @@ fun QueueScreen(
                                     IconButton(onClick = { onMoveItem(item, false) }, enabled = idx < queueItems.lastIndex) {
                                         Icon(Icons.Filled.ArrowDownward, contentDescription = "تحريك للأسفل", modifier = Modifier.size(20.dp))
                                     }
-                                    IconButton(onClick = { onDeleteItem(item) }) {
+                                    IconButton(onClick = { pendingDeleteItem = item }) {
                                         Icon(Icons.Filled.DeleteOutline, contentDescription = "حذف", tint = LiveCrimson, modifier = Modifier.size(20.dp))
                                     }
                                 }
 
                                 TextButton(onClick = { onActivateItem(idx) }) {
-                                    Icon(Icons.Filled.PlayArrow, contentDescription = null, tint = PalmEmerald, modifier = Modifier.size(16.dp))
+                                    Icon(Icons.Filled.PlayArrow, contentDescription = null, tint = colors.primary, modifier = Modifier.size(16.dp))
                                     Spacer(Modifier.width(2.dp))
-                                    Text("تشغيل", style = MaterialTheme.typography.labelLarge, color = PalmEmerald)
+                                    Text("تشغيل", style = MaterialTheme.typography.labelLarge, color = colors.primary)
                                 }
                             }
                         }
@@ -403,6 +446,39 @@ fun QueueScreen(
                 }
             }
         }
+    }
+
+    pendingDeleteItem?.let { itemToDelete ->
+        AlertDialog(
+            onDismissRequest = { pendingDeleteItem = null },
+            containerColor = colors.surface,
+            title = {
+                Text("حذف السؤال من الطابور؟", style = MaterialTheme.typography.headlineSmall, color = colors.onSurface)
+            },
+            text = {
+                Text(
+                    "سيُحذف «${itemToDelete.promptLabel.ifBlank { "هذا السؤال" }}» من طابور البث.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.onSurfaceVariant
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        onDeleteItem(itemToDelete)
+                        pendingDeleteItem = null
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = LiveCrimson, contentColor = OnEmerald)
+                ) {
+                    Text("حذف")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingDeleteItem = null }) {
+                    Text("إلغاء", color = colors.onSurfaceVariant)
+                }
+            }
+        )
     }
 
     if (showEditor) {

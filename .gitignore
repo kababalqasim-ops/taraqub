@@ -23,6 +23,7 @@ debug.keystore
 # Private signing keys, service-account credentials and local Firebase configuration
 *.jks
 *.keystore
+*.base64
 *.p12
 *.pem
 *.key

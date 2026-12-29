@@ -12,7 +12,9 @@ import com.example.data.model.MatchedWinner
 import com.example.data.model.QueueItem
 import com.example.data.model.QueueItemStatus
 import com.example.data.model.RoundHistory
+import com.example.auth.AccountDeletionResult
 import com.example.data.model.RoundMode
+import com.example.data.model.SupportCategory
 import com.example.data.model.UiState
 import com.example.data.model.UserProfile
 import com.example.data.model.WinnerDisplayMode
@@ -70,6 +72,10 @@ data class LiveBoardState(
     val winnerDisplayMode: WinnerDisplayMode = WinnerDisplayMode.PYRAMID,
     val streamBrandName: String = "",
     val streamLogoPath: String = "",
+    val audienceBackgroundPath: String = "",
+    val audienceDim: Float = 0.62f,
+    val bridgeApiKeyCached: String = "",
+    val isSubmittingSupport: Boolean = false,
     val matchingOptions: ArabicMatchingOptions = ArabicMatchingOptions.DEFAULT_SMART,
     val roundWinnerLimit: Int = LiveMatchEngine.DEFAULT_MAX_WINNERS_PER_ROUND,
     val roundWinnerLimitReached: Boolean = false
@@ -430,11 +436,12 @@ class LiveSessionViewModel(
     private val _liveState = MutableStateFlow(
         LiveBoardState(
             connectedUsername = ArabicNormalizer.sanitizeTikTokUsername(initialTiktokUsername),
-            bridgeApiKeySet = securePrefs.getBridgeApiKey().isNotBlank(),
             screenPrivacyEnabled = securePrefs.isScreenPrivacyEnabled(),
             winnerDisplayMode = securePrefs.getWinnerDisplayMode(),
             streamBrandName = securePrefs.getStreamBrandName(),
             streamLogoPath = securePrefs.getStreamLogoPath(),
+            audienceBackgroundPath = securePrefs.getAudienceBackgroundPath(),
+            audienceDim = securePrefs.getAudienceDim(),
             matchingOptions = securePrefs.getLocalMatchingOptions(),
             roundWinnerLimit = securePrefs.getRoundWinnerLimit()
         )
@@ -456,7 +463,7 @@ class LiveSessionViewModel(
 
     val roundsState: StateFlow<UiState<List<RoundHistory>>> = repository.observeRounds()
         .map<List<RoundHistory>, UiState<List<RoundHistory>>> { UiState.Success(it) }
-        .catch { error -> handleStreamError(error, "تعذّر تحميل سجل الجولات") }
+        .catch { error -> handleStreamError(error, "تعذّر تحميل سجل الأسئلة") }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), UiState.Loading)
 
     private val consumerErrorHandler = CoroutineExceptionHandler { _, _ ->
@@ -475,6 +482,15 @@ class LiveSessionViewModel(
     private var userRequestedDisconnect: Boolean = false
 
     init {
+        viewModelScope.launch(Dispatchers.IO) {
+            val savedKey = securePrefs.getBridgeApiKey()
+            _liveState.update {
+                it.copy(
+                    bridgeApiKeyCached = savedKey,
+                    bridgeApiKeySet = savedKey.isNotBlank()
+                )
+            }
+        }
         viewModelScope.launch {
             val result = repository.ensureProfileExists(displayName, email, initialTiktokUsername)
             result.onFailure {
@@ -880,75 +896,11 @@ class LiveSessionViewModel(
         }
     }
 
-    fun toggleRevealAnswer() {
-        val revealRequest: Pair<AnswerVisibilityState, QuestionVersion?> = synchronized(roundTransitionLock) {
-            val current = _liveState.value
-            val active = resolveActiveQuestionByVersion(current, currentQueueItems())
-            if (current.activeQueueItemId != null && active == null) {
-                _messages.tryEmit("تغيّرت نسخة السؤال — أُلغي كشف الإجابة")
-                return@synchronized null
-            }
-            val next = when (current.answerVisibility) {
-                AnswerVisibilityState.REVEALED -> AnswerVisibilityState.MASKED
-                AnswerVisibilityState.MASKED, AnswerVisibilityState.PEEKING -> AnswerVisibilityState.REVEALED
-            }
-            if (next == AnswerVisibilityState.MASKED) {
-                _liveState.value = current.copy(answerVisibility = AnswerVisibilityState.MASKED)
-            }
-            val version = active?.let { QuestionVersion(it.id, it.itemInstanceId.trim()) }
-            next to version
-        } ?: return
-
-        val (next, captured) = revealRequest
-        if (next == AnswerVisibilityState.REVEALED && captured != null) {
-            viewModelScope.launch {
-                val outcome = executeConditionalRevealResult(
-                    captured = captured,
-                    isVersionStillCurrent = {
-                        synchronized(roundTransitionLock) {
-                            captured.matches(_liveState.value) && isVersionPresentInQueue(captured)
-                        }
-                    },
-                    markRevealed = { version ->
-                        repository.updateQueueItem(
-                            itemId = version.id,
-                            status = QueueItemStatus.REVEALED,
-                            expectedInstanceId = version.instanceId
-                        )
-                    }
-                )
-                when (outcome) {
-                    RevealOutcome.Success -> {
-                        synchronized(roundTransitionLock) {
-                            if (captured.matches(_liveState.value) && isVersionPresentInQueue(captured)) {
-                                _liveState.update { it.copy(answerVisibility = AnswerVisibilityState.REVEALED) }
-                            }
-                        }
-                    }
-                    RevealOutcome.AbortedStaleVersion -> {
-                        _messages.tryEmit("تغيّرت نسخة السؤال — أُلغي كشف الإجابة لحماية السؤال الجديد")
-                    }
-                    is RevealOutcome.Failed -> {
-                        _messages.tryEmit("تعذّر كشف الإجابة سحابياً — تحقّق من الاتصال وأعد المحاولة")
-                    }
-                }
-            }
-        }
-    }
-
-    fun setPeeking(peeking: Boolean) {
-        _liveState.update { state ->
-            if (state.answerVisibility == AnswerVisibilityState.REVEALED) state
-            else state.copy(
-                answerVisibility = if (peeking) AnswerVisibilityState.PEEKING else AnswerVisibilityState.MASKED
-            )
-        }
-    }
-
     fun completeRoundAndAdvance() {
         val list = currentQueueItems()
         if (list.isEmpty()) return
         val smartArabic = currentProfile().smartArabicMatch
+        val autoAdvance = currentProfile().autoAdvanceQueue
         val mode = _liveState.value.currentMode
         val streamUser = _liveState.value.connectedUsername.ifBlank { currentProfile().tiktokUsername }
 
@@ -1044,13 +996,14 @@ class LiveSessionViewModel(
                 when (outcome) {
                     RoundCompletionOutcome.COMPLETED -> {
                         synchronized(roundTransitionLock) {
-                            if (isVersionPresentInQueue(transition.nextVersion)) {
+                            if (autoAdvance && isVersionPresentInQueue(transition.nextVersion)) {
+                                // Prepare the next question safely paused (never auto-start matching unexpectedly)
                                 activeRoundGeneration = matchEngine.startRound(
                                     itemId = transition.nextVersion.id,
                                     itemInstanceId = transition.nextVersion.instanceId,
                                     rawAnswers = transition.nextItem.answers,
                                     matchingOptions = effectiveMatchingOptions(),
-                                    enforceStartTimestamp = transition.wasRunning,
+                                    enforceStartTimestamp = false,
                                     winnerLimit = _liveState.value.roundWinnerLimit
                                 )
                                 _liveState.update {
@@ -1058,8 +1011,8 @@ class LiveSessionViewModel(
                                         activeQueueItemId = transition.nextVersion.id,
                                         activeQueueItemInstanceId = transition.nextVersion.instanceId,
                                         activeQueueIndex = transition.nextIdx,
-                                        roundStarted = transition.wasRunning,
-                                        roundRunning = transition.wasRunning,
+                                        roundStarted = false,
+                                        roundRunning = false,
                                         answerVisibility = AnswerVisibilityState.MASKED,
                                         winners = emptyList(),
                                         processedCommentsCount = 0,
@@ -1068,10 +1021,19 @@ class LiveSessionViewModel(
                                     )
                                 }
                                 advancedToNext = true
+                            } else {
+                                _liveState.update {
+                                    it.copy(
+                                        roundRunning = false,
+                                        commentsPerSecond = 0
+                                    )
+                                }
                             }
                         }
                         if (advancedToNext) {
-                            _messages.tryEmit("تم حفظ الجولة والانتقال إلى (${transition.nextIdx + 1} من ${list.size})")
+                            _messages.tryEmit("تم حفظ السؤال والانتقال إلى (${transition.nextIdx + 1} من ${list.size}) — جاهز للبدء")
+                        } else {
+                            _messages.tryEmit("تم حفظ السؤال بنجاح — اختر التالي عند استعدادك")
                         }
                     }
                     RoundCompletionOutcome.SAVE_FAILED -> {
@@ -1167,6 +1129,36 @@ class LiveSessionViewModel(
             )
         }
         _messages.tryEmit("تم تحديث واجهة البث")
+    }
+
+    fun saveAudienceBackground(backgroundPath: String?, dim: Float) {
+        val safeDim = dim.coerceIn(0.25f, 0.90f)
+        securePrefs.setAudienceDim(safeDim)
+        if (backgroundPath != null) {
+            securePrefs.setAudienceBackgroundPath(backgroundPath)
+        }
+        _liveState.update { current ->
+            current.copy(
+                audienceBackgroundPath = backgroundPath ?: current.audienceBackgroundPath,
+                audienceDim = safeDim
+            )
+        }
+        _messages.tryEmit("تم تحديث خلفية شاشة العرض")
+    }
+
+    fun submitSupportReport(
+        category: SupportCategory,
+        message: String,
+        appVersion: String,
+        onResult: (Result<String>) -> Unit
+    ) {
+        if (_liveState.value.isSubmittingSupport) return
+        _liveState.update { it.copy(isSubmittingSupport = true) }
+        viewModelScope.launch {
+            val result = repository.submitSupportReport(category, message, appVersion)
+            _liveState.update { it.copy(isSubmittingSupport = false) }
+            onResult(result)
+        }
     }
 
     fun addBulkQueueAnswers(rawInput: String, replaceExisting: Boolean) {
@@ -1473,11 +1465,13 @@ class LiveSessionViewModel(
             return
         }
 
-        securePrefs.saveBridgeApiKey(bridgeApiKey.trim())
+        val trimmedKey = bridgeApiKey.trim()
+        securePrefs.saveBridgeApiKey(trimmedKey)
         _liveState.update {
             it.copy(
                 connectedUsername = cleanUser,
-                bridgeApiKeySet = bridgeApiKey.isNotBlank()
+                bridgeApiKeyCached = trimmedKey,
+                bridgeApiKeySet = trimmedKey.isNotBlank()
             )
         }
 
@@ -1496,9 +1490,13 @@ class LiveSessionViewModel(
         }
     }
 
-    fun loadBridgeApiKey(): String = securePrefs.getBridgeApiKey()
+    fun loadBridgeApiKey(): String = _liveState.value.bridgeApiKeyCached
 
-    fun deleteAllUserDataAndSignOut(onReadyToSignOut: () -> Unit) {
+    fun deleteAllUserDataAndSignOut(
+        onDeleteAuthAccount: suspend () -> AccountDeletionResult,
+        onComplete: () -> Unit,
+        onRequiresRecentLogin: () -> Unit
+    ) {
         if (_liveState.value.isDeletingAccountData) return
         userRequestedDisconnect = true
         _liveState.update { it.copy(isDeletingAccountData = true) }
@@ -1506,8 +1504,22 @@ class LiveSessionViewModel(
         viewModelScope.launch {
             repository.deleteAllUserData()
                 .onSuccess {
-                    teardownBeforeSignOut()
-                    onReadyToSignOut()
+                    when (val authDelete = onDeleteAuthAccount()) {
+                        AccountDeletionResult.Deleted -> {
+                            teardownBeforeSignOut()
+                            onComplete()
+                        }
+                        AccountDeletionResult.RequiresRecentLogin -> {
+                            teardownBeforeSignOut()
+                            _liveState.update { state -> state.copy(isDeletingAccountData = false) }
+                            _messages.tryEmit("حُذفت بياناتك السحابية. لحذف حساب الدخول نهائياً، سجّل دخولك مجدداً ثم كرّر الحذف")
+                            onRequiresRecentLogin()
+                        }
+                        is AccountDeletionResult.Failed -> {
+                            _liveState.update { state -> state.copy(isDeletingAccountData = false) }
+                            _messages.tryEmit(authDelete.message)
+                        }
+                    }
                 }
                 .onFailure {
                     _liveState.update { state -> state.copy(isDeletingAccountData = false) }

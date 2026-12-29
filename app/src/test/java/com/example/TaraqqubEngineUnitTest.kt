@@ -73,6 +73,15 @@ class TaraqqubEngineUnitTest {
         assertTrue(ArabicNormalizer.isValidWssUrl("wss://relay.example.com/live"))
         assertTrue(!ArabicNormalizer.isValidWssUrl("ws://relay.example.com/live"))
         assertTrue(!ArabicNormalizer.isValidWssUrl("wss://user:pass@relay.example.com/live"))
+        assertTrue(!ArabicNormalizer.isValidWssUrl("wss://localhost/live"))
+        assertTrue(!ArabicNormalizer.isValidWssUrl("wss://127.0.0.1/live"))
+        assertTrue(!ArabicNormalizer.isValidWssUrl("wss://192.168.1.5/live"))
+        assertTrue(!ArabicNormalizer.isValidWssUrl("wss://10.0.0.1/live"))
+        assertTrue(!ArabicNormalizer.isValidWssUrl("wss://172.16.0.5/live"))
+        assertTrue(!ArabicNormalizer.isValidWssUrl("wss://169.254.169.254/latest"))
+        assertTrue(!ArabicNormalizer.isValidWssUrl("wss://[::1]/live"))
+        assertTrue(!ArabicNormalizer.isValidHttpsUrl("https://127.0.0.1/test"))
+        assertTrue(!ArabicNormalizer.isValidHttpsUrl("https://192.168.0.10/test"))
     }
 
     @Test
@@ -135,6 +144,14 @@ class TaraqqubEngineUnitTest {
         assertEquals(
             com.example.data.model.WinnerDisplayMode.GRID,
             com.example.data.model.WinnerDisplayMode.fromRaw("grid")
+        )
+        assertEquals(
+            com.example.data.model.WinnerDisplayMode.STRIP,
+            com.example.data.model.WinnerDisplayMode.fromRaw("strip")
+        )
+        assertEquals(
+            com.example.data.model.WinnerDisplayMode.AUTO_SIZE,
+            com.example.data.model.WinnerDisplayMode.fromRaw("AUTO_SIZE")
         )
         assertEquals(
             com.example.data.model.WinnerDisplayMode.PYRAMID,
