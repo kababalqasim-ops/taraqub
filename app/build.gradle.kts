@@ -76,6 +76,21 @@ secrets {
   propertiesFileName = ".env"
   defaultPropertiesFileName = ".env.example"
   ignoreList.add("FIREBASE_APPCHECK_DEBUG_TOKEN")
+  // Backend Firebase Cloud Functions parameters (functions/index.js) are not consumed by
+  // the Android client and must never be emitted into BuildConfig or the APK. Ignoring them
+  // also prevents secrets-gradle-plugin 2.0.1 from generating invalid empty Java constants
+  // (`public static final String X = ;`) when keys are blank in .env or .env.example.
+  ignoreList.add("TARAQUB_DATABASE_ID")
+  ignoreList.add("TARAQUB_EULER_ACCOUNT_ID")
+  ignoreList.add("TARAQUB_MAIL_FROM")
+  ignoreList.add("TARAQUB_TIKTOK_CALLBACK")
+  ignoreList.add("TARAQUB_TIKTOK_KEY")
+  // Exclude server-side Cloud Functions secrets from accidental APK inclusion.
+  ignoreList.add("TARAQUB_SMTP_URL")
+  ignoreList.add("TARAQUB_OTP_KEY")
+  ignoreList.add("TARAQUB_TIKTOK_SECRET")
+  ignoreList.add("TARAQUB_EULER_API_KEY")
+  ignoreList.add("TARAQUB_TIKTOOLS_API_KEY")
 }
 
 googleServices { missingGoogleServicesStrategy = MissingGoogleServicesStrategy.WARN }
