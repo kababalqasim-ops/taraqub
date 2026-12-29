@@ -103,6 +103,11 @@
 | أداء حركات GSAP | `.agent-skills/motion/gsap-performance/SKILL.md` |
 | انتقالات الواجهة في React (`ViewTransition`) | `.agent-skills/motion/react-view-transitions/SKILL.md` |
 
+### ز) مهارات الصياغة القانونية والامتثال (ثنائية اللغة عربي/إنجليزي)
+| المهمة | المهارة / المسار الذي يجب قراءته أولاً |
+|---|---|
+| سياسة الخصوصية، شروط الخدمة، سياسة الكوكيز/التخزين المحلي، قواعد المسابقات، حقوق المستخدم وحذف الحساب، إخلاء المسؤولية، امتثال Google Play وTikTok، إرشادات المجتمع، ومراجعة الوثائق القانونية | `.agent-skills/legal/legal-compliance-writing/SKILL.md` (ثم `references/taraqqub-data-audit.md` و`references/official-sources.md` والقوالب في `templates/`) |
+
 ---
 
 ## 3. تشغيل محرك البحث المحلي في UI/UX Pro Max

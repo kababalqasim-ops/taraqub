@@ -7,7 +7,7 @@
 
 ## 1. ملخص تنفيذي
 
-- **إجمالي المهارات المثبّتة:** **49 مهارة أصلية** (1 مثبّتة مسبقاً: `ui-ux-pro-max` + **48 مهارة جديدة** في هذه الدفعة).
+- **إجمالي المهارات المثبّتة:** **50 مهارة** (1 مثبّتة مسبقاً: `ui-ux-pro-max` + 48 مهارة مستوردة من مستودعات رسمية + **1 مهارة قانونية/امتثال مخصصة وموثّقة بمصادر رسمية وتدقيق كود فعلي**).
 - **إجمالي الحجم:** `7.2 MB` فقط داخل `.agent-skills/`.
 - **تعديلات كود التطبيق أو الحزم أو إعدادات البناء:** **لا يوجد (صفر تعديلات)**.
 - **حذف / نقل / استبدال ملفات موجودة:** **لا يوجد (صفر)**.
@@ -105,6 +105,11 @@
 | GSAP Utils | `.agent-skills/motion/gsap-utils/` | 2 | `greensock/gsap-skills` → `skills/gsap-utils` |
 | GSAP Performance | `.agent-skills/motion/gsap-performance/` | 2 | `greensock/gsap-skills` → `skills/gsap-performance` |
 | React View Transitions | `.agent-skills/motion/react-view-transitions/` | 9 | `vercel-labs/agent-skills` → `skills/react-view-transitions` |
+
+### ز) `.agent-skills/legal/` — (1 مهارة شاملة بـ 10 ملفات)
+| المهارة | المسار | عدد الملفات | المصدر |
+|---|---|---:|---|
+| Legal & Compliance Writing *(ثنائية اللغة AR/EN + تدقيق كود فعلي)* | `.agent-skills/legal/legal-compliance-writing/` | 10 | مبنية على مصادر رسمية موثّقة (العراق، PDPL/GDPR، Google Play، TikTok) + فحص فعلي لمستودع **ترقّب** (`references/taraqqub-data-audit.md`) |
 
 ---
 
