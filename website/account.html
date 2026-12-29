@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="theme-color" content="#102333"><meta name="description" content="تسجيل الدخول وإدارة حساب ترقب باستخدام Google أو Gmail."><title>حسابي | ترقب</title><link rel="icon" href="assets/brand/logo.jpg" type="image/jpeg"><link rel="stylesheet" href="style.css"><script src="account.js" type="module"></script></head>
+<body><a class="skip" href="#main">انتقل إلى المحتوى</a>
+<header class="masthead"><div class="wrap nav-inner"><a class="brand" href="index.html"><img src="assets/brand/logo.jpg" width="44" height="44" alt=""><span>ترقب</span></a><nav class="main-nav" aria-label="التنقل الرئيسي"><a href="index.html#download">التحميل</a><a href="index.html#guide">دليل الاستخدام</a><a href="index.html#faq">الأسئلة الشائعة</a><a href="index.html#support">الدعم</a></nav><a class="button button-small button-outline" href="index.html">الرئيسية</a></div></header>
+<main class="account-layout" id="main"><div class="wrap account-grid"><aside class="account-intro"><img src="assets/brand/logo.jpg" width="83" height="83" alt="شعار ترقب"><h1>حسابك في ترقب</h1><p>استخدم حساب Google أو Gmail نفسه الذي تستخدمه في التطبيق.</p><a class="text-link" href="index.html#faq">أسئلة تسجيل الدخول ←</a></aside>
+<section class="account-panel" aria-label="إدارة حساب ترقب">
+  <div id="initial-state"><h2>تسجيل الدخول</h2><p class="small">يجرى التحقق من خدمة الحساب قبل إتاحة إدخال البيانات.</p></div>
+  <div id="auth-state" hidden>
+    <h2 id="form-title">تسجيل الدخول</h2><p class="small" id="form-help">اختر Google أو حساب Gmail وكلمة المرور.</p>
+    <div id="consent"><label class="check"><input id="adult" type="checkbox">أقر بأن عمري 18 عاما أو أكثر.</label><label class="check"><input id="terms" type="checkbox"><span>أوافق على <a href="legal/terms.html" target="_blank" rel="noopener noreferrer">اتفاقية الاستخدام</a> واطلعت على <a href="legal/privacy.html" target="_blank" rel="noopener noreferrer">سياسة الخصوصية</a>.</span></label></div>
+    <button class="button google-button" id="google" type="button" disabled><span class="google-mark" aria-hidden="true">G</span> متابعة باستخدام Google</button>
+    <div class="divider">أو باستخدام Gmail</div>
+    <div class="form-tabs" aria-label="نوع الدخول"><button type="button" data-mode="login" aria-pressed="true">دخول</button><button type="button" data-mode="create" aria-pressed="false">حساب جديد</button><button type="button" data-mode="reset" aria-pressed="false">استعادة</button></div>
+    <form id="auth-form" method="post" novalidate>
+      <label class="field"><span>بريد Gmail</span><input id="email" name="email" type="email" autocomplete="email" placeholder="name@gmail.com" required maxlength="254"></label>
+      <div id="password-field"><label class="field"><span>كلمة المرور</span><input id="password" name="password" type="password" autocomplete="current-password" required maxlength="4096"></label><button type="button" class="link-button password-toggle" id="show-password" aria-pressed="false">إظهار كلمة المرور</button></div>
+      <label class="field" id="confirm-field" hidden><span>تأكيد كلمة المرور</span><input id="confirm" type="password" autocomplete="new-password" maxlength="4096"></label>
+      <button class="button button-primary" type="submit" id="submit" disabled>تسجيل الدخول</button>
+    </form>
+  </div>
+  <div id="pending-state" hidden><h2>أكد بريدك</h2><p>افتح رسالة التأكيد في بريد Gmail ثم عد إلى هذه الصفحة. الوصول إلى الحساب يظل مقيدا حتى التأكيد.</p><span class="account-email" id="pending-email"></span><div class="account-actions"><button id="check-verified" class="button button-primary" type="button">تحقق من التأكيد</button><button id="resend" class="button button-outline" type="button">أعد إرسال رسالة التأكيد</button><button id="pending-signout" class="button button-outline" type="button">تسجيل الخروج</button></div></div>
+  <div id="verified-state" hidden><h2>مرحبا بك.</h2><p>تم التحقق من بريدك. يمكنك استخدام حسابك نفسه في تطبيق Android.</p><span class="account-email" id="current-email"></span><div class="account-actions"><a class="button button-primary" href="index.html#download">صفحات تنزيل التطبيق</a><a class="button button-outline" href="legal/delete-account.html">إدارة طلب حذف الحساب</a><button id="signout" class="button button-outline" type="button">تسجيل الخروج</button></div></div>
+  <div id="auth-message" class="message" role="status" aria-live="polite" hidden></div>
+  <p class="small">لا تشارك كلمة المرور أو رموز التحقق مع أحد.</p>
+</section></div></main>
+<footer class="footer"><div class="wrap footer-grid"><div><a class="brand" href="index.html"><img src="assets/brand/logo.jpg" width="42" height="42" alt=""><span>ترقب</span></a><p>ربيع العراقي · العراق</p></div><nav aria-label="الوثائق القانونية"><a href="legal/terms.html">اتفاقية الاستخدام</a><a href="legal/privacy.html">سياسة الخصوصية</a><a href="legal/rights.html">حقوق الملكية الفكرية</a><a href="legal/delete-account.html">حذف الحساب</a></nav><p class="footer-note">ترقب تطبيق مستقل، وغير تابع لأي منصة بث.</p></div></footer></body></html>

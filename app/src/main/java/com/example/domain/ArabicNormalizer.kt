@@ -1,5 +1,7 @@
 package com.example.domain
 
+import com.example.data.security.ExternalNetworkPolicy
+
 /**
  * High-speed, zero-regex Arabic text normalizer & strict security input validator.
  * Single-pass char loop eliminates regex & intermediate String allocations during live stream bursts.
@@ -8,10 +10,10 @@ object ArabicNormalizer {
 
     private val TIKTOK_HANDLE_REGEX = Regex("^[a-zA-Z0-9._]{2,32}$")
     private val GMAIL_LOCAL_REGEX = Regex("^[a-zA-Z0-9.+_-]{1,64}$")
-    private const val MAX_NORMALIZE_LEN = 240
+    private const val MAX_NORMALIZE_LEN = 480
 
-    const val MAX_ANSWER_CODE_POINTS = 60
-    const val MAX_NORMALIZED_ANSWER_CODE_POINTS = 120
+    const val MAX_ANSWER_CODE_POINTS = 240
+    const val MAX_NORMALIZED_ANSWER_CODE_POINTS = 240
     const val MAX_WINNER_USERNAME_CODE_POINTS = 40
     const val MAX_WINNER_COMMENT_CODE_POINTS = 120
     const val MAX_PROMPT_LABEL_CODE_POINTS = 100
@@ -55,6 +57,44 @@ object ArabicNormalizer {
             idx += Character.charCount(cp)
         }
         return cpCount > 0 || allowEmpty
+    }
+
+    // Answer format is separate from legacy search normalization. Keep punctuation and emoji
+    // meaningful and never accept a truncated prefix of an oversized live comment.
+    fun answerKey(input: String, smart: Boolean, equivalentDigits: Boolean = smart, equivalentCommas: Boolean = smart): String {
+        if (input.codePointCount(0, input.length) > MAX_ANSWER_CODE_POINTS) return ""
+        val clean = sanitizeDisplayText(input, MAX_ANSWER_CODE_POINTS)
+        if (!smart && !equivalentDigits && !equivalentCommas) return clean
+        val result = StringBuilder(clean.length)
+        var space = false
+        for (c in clean) {
+            if (smart && isArabicDiacriticOrTatweel(c)) continue
+            if (smart && c.isWhitespace()) { space = result.isNotEmpty(); continue }
+            if (space) { result.append(' '); space = false }
+            result.append(when (c) {
+                'أ', 'إ', 'آ', 'ٱ' -> if (smart) 'ا' else c
+                'ة' -> if (smart) 'ه' else c
+                'ى', 'ئ' -> if (smart) 'ي' else c
+                'ؤ' -> if (smart) 'و' else c
+                in '٠'..'٩' -> if (equivalentDigits) ('0'.code + c.code - '٠'.code).toChar() else c
+                in '۰'..'۹' -> if (equivalentDigits) ('0'.code + c.code - '۰'.code).toChar() else c
+                '،' -> if (equivalentCommas) ',' else c
+                else -> if (smart) c.lowercaseChar() else c
+            })
+        }
+        return result.toString()
+    }
+
+    fun parseAnswerVariants(raw: String): List<String> {
+        val lines = raw.lines().map { it.trim() }.filter { it.isNotEmpty() }
+        require(lines.size in 1..10) { "أدخل من صيغة واحدة إلى عشر صيغ" }
+        require(lines.all { isValidTextField(it, MAX_ANSWER_CODE_POINTS, false) &&
+            it.split(Regex("[\\s\\p{Z}]+")).size <= 20 &&
+            '\u2028' !in it && '\u2029' !in it &&
+            sanitizeDisplayText(it, MAX_ANSWER_CODE_POINTS) == it }) {
+            "كل صيغة لا تتجاوز 20 كلمة أو 240 حرفًا، دون محارف تحكم"
+        }
+        return lines.distinct()
     }
 
     /**
@@ -284,24 +324,13 @@ object ArabicNormalizer {
     /**
      * Validates external profile URL strictly allowing HTTPS without whitespace or embedded userinfo credentials.
      */
-    fun isValidHttpsUrl(url: String): Boolean {
-        val trimmed = url.trim()
-        if (trimmed.isEmpty()) return true
-        if (!trimmed.startsWith("https://") || trimmed.length > 240) return false
-        if (trimmed.any { it.isWhitespace() || isInvisibleOrBidiControl(it) }) return false
-        val authority = trimmed.removePrefix("https://").substringBefore("/")
-        return authority.isNotBlank() && !authority.contains("@") && authority.contains(".")
-    }
+    fun isValidHttpsUrl(url: String): Boolean =
+        url.isEmpty() || ExternalNetworkPolicy.validate(url, "https") != null
 
-    /**
-     * Validates WebSocket relay URL strictly allowing WSS encrypted scheme without embedded credentials.
-     */
     fun isValidWssUrl(url: String): Boolean {
-        val trimmed = url.trim()
-        if (trimmed.isEmpty()) return true
-        if (!trimmed.startsWith("wss://") || trimmed.length > 240) return false
-        if (trimmed.any { it.isWhitespace() || isInvisibleOrBidiControl(it) }) return false
-        val authority = trimmed.removePrefix("wss://").substringBefore("/")
-        return authority.isNotBlank() && !authority.contains("@") && authority.contains(".")
+        if (url.isBlank()) return true
+        val urls = url.trim().split(Regex("[,;\\s]+"))
+        return url.length <= 240 && urls.size in 1..4 &&
+            urls.all { ExternalNetworkPolicy.validate(it, "wss") != null }
     }
 }

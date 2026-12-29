@@ -24,83 +24,25 @@ val ReadexProFont = FontFamily(
     Font(R.font.readex_pro, FontWeight.Bold)
 )
 
+/** Readex Pro is the UI face. Use YearOfTheCamelFont explicitly for the brand wordmark only. */
+private fun uiStyle(size: Int, line: Int, weight: FontWeight = FontWeight.Normal) = TextStyle(
+    fontFamily = ReadexProFont, fontWeight = weight, fontSize = size.sp, lineHeight = line.sp
+)
+
 val TaraqqubTypography = Typography(
-    displayLarge = TextStyle(
-        fontFamily = YearOfTheCamelFont,
-        fontWeight = FontWeight.ExtraBold,
-        fontSize = 38.sp,
-        lineHeight = 46.sp
-    ),
-    displaySmall = TextStyle(
-        fontFamily = YearOfTheCamelFont,
-        fontWeight = FontWeight.Bold,
-        fontSize = 28.sp,
-        lineHeight = 36.sp
-    ),
-    headlineMedium = TextStyle(
-        fontFamily = YearOfTheCamelFont,
-        fontWeight = FontWeight.Bold,
-        fontSize = 24.sp,
-        lineHeight = 32.sp
-    ),
-    headlineSmall = TextStyle(
-        fontFamily = YearOfTheCamelFont,
-        fontWeight = FontWeight.Bold,
-        fontSize = 20.sp,
-        lineHeight = 28.sp
-    ),
-    titleLarge = TextStyle(
-        fontFamily = YearOfTheCamelFont,
-        fontWeight = FontWeight.Bold,
-        fontSize = 18.sp,
-        lineHeight = 26.sp
-    ),
-    titleMedium = TextStyle(
-        fontFamily = YearOfTheCamelFont,
-        fontWeight = FontWeight.Medium,
-        fontSize = 16.sp,
-        lineHeight = 24.sp
-    ),
-    titleSmall = TextStyle(
-        fontFamily = ReadexProFont,
-        fontWeight = FontWeight.SemiBold,
-        fontSize = 14.sp,
-        lineHeight = 20.sp
-    ),
-    bodyLarge = TextStyle(
-        fontFamily = ReadexProFont,
-        fontWeight = FontWeight.Normal,
-        fontSize = 15.sp,
-        lineHeight = 22.sp
-    ),
-    bodyMedium = TextStyle(
-        fontFamily = ReadexProFont,
-        fontWeight = FontWeight.Normal,
-        fontSize = 13.sp,
-        lineHeight = 19.sp
-    ),
-    bodySmall = TextStyle(
-        fontFamily = ReadexProFont,
-        fontWeight = FontWeight.Normal,
-        fontSize = 12.sp,
-        lineHeight = 17.sp
-    ),
-    labelLarge = TextStyle(
-        fontFamily = YearOfTheCamelFont,
-        fontWeight = FontWeight.Bold,
-        fontSize = 14.sp,
-        lineHeight = 20.sp
-    ),
-    labelMedium = TextStyle(
-        fontFamily = ReadexProFont,
-        fontWeight = FontWeight.Medium,
-        fontSize = 12.sp,
-        lineHeight = 16.sp
-    ),
-    labelSmall = TextStyle(
-        fontFamily = ReadexProFont,
-        fontWeight = FontWeight.Medium,
-        fontSize = 11.sp,
-        lineHeight = 14.sp
-    )
+    displayLarge = uiStyle(34, 46, FontWeight.Bold),
+    displayMedium = uiStyle(30, 42, FontWeight.Bold),
+    displaySmall = uiStyle(26, 37, FontWeight.Bold),
+    headlineLarge = uiStyle(28, 40, FontWeight.Bold),
+    headlineMedium = uiStyle(24, 34, FontWeight.SemiBold),
+    headlineSmall = uiStyle(20, 30, FontWeight.SemiBold),
+    titleLarge = uiStyle(18, 27, FontWeight.SemiBold),
+    titleMedium = uiStyle(16, 24, FontWeight.Medium),
+    titleSmall = uiStyle(14, 22, FontWeight.Medium),
+    bodyLarge = uiStyle(16, 25),
+    bodyMedium = uiStyle(14, 23),
+    bodySmall = uiStyle(12, 19),
+    labelLarge = uiStyle(14, 22, FontWeight.Medium),
+    labelMedium = uiStyle(12, 18, FontWeight.Medium),
+    labelSmall = uiStyle(11, 17, FontWeight.Medium)
 )

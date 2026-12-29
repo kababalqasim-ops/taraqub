@@ -2,7 +2,6 @@ package com.example.data.firestore
 
 import android.util.Log
 import com.example.BuildConfig
-import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
 import org.json.JSONObject
@@ -17,7 +16,7 @@ enum class OperationType(val value: String) {
 }
 
 /**
- * Privacy-safe Firestore error logger: never emits raw user email addresses or PII in release builds.
+ * Privacy-safe Firestore diagnostics: error category and operation only in every build.
  */
 fun handleFirestoreError(
     exception: Throwable,
@@ -33,13 +32,7 @@ fun handleFirestoreError(
     val jsonString = JSONObject().apply {
         put("code", code)
         put("operationType", operationType.value)
-        if (BuildConfig.DEBUG) {
-            val currentUser = runCatching { FirebaseAuth.getInstance().currentUser }.getOrNull()
-            put("error", rootError.message ?: rootError.toString())
-            put("path", path)
-            put("hasUser", currentUser != null)
-            put("emailVerified", currentUser?.isEmailVerified)
-        }
+
     }.toString()
 
     if (BuildConfig.DEBUG) {

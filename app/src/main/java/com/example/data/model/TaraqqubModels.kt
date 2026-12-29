@@ -49,7 +49,10 @@ enum class WinnerDisplayMode(val label: String) {
     PYRAMID("هرمي"),
     SEQUENCE("تسلسلي"),
     CHAMPION("البطل"),
-    GRID("شبكة");
+    GRID("شبكة"),
+    AUTO_SIZE("حسب العدد"),
+    AUTO_ROUND("حسب الجولة"),
+    STRIP("صفوف");
 
     companion object {
         fun fromRaw(raw: String?): WinnerDisplayMode =
@@ -69,6 +72,8 @@ data class UserProfile(
     val showAvatars: Boolean = true,
     val autoAdvanceQueue: Boolean = false,
     val smartArabicMatch: Boolean = true,
+    val equivalentDigits: Boolean = true,
+    val equivalentCommas: Boolean = false,
     val privacyMaskInQueue: Boolean = true,
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
@@ -137,7 +142,8 @@ data class LiveComment(
     val text: String,
     val arrivedNano: Long,
     val arrivedEpochMs: Long,
-    val sequenceNumber: Long
+    val sequenceNumber: Long,
+    val providerEventId: String? = null
 )
 
 data class MatchedWinner(

@@ -22,9 +22,22 @@ import com.example.domain.BulkQueueParser
 import com.example.domain.LiveMatchEngine
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelChildren
+import kotlinx.coroutines.tasks.await
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.auth.FirebaseUser
+import com.example.data.live.TikTokRelayPool
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.channels.BufferOverflow
+import com.example.data.live.CompetitionIngressSink
+import com.example.domain.RoundEventInbox
+import com.example.domain.IngressSource
+import com.example.domain.IngressTicket
+import com.example.domain.IngressFrame
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withTimeoutOrNull
+import java.util.UUID
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -35,6 +48,9 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.onStart
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -67,8 +83,19 @@ data class LiveBoardState(
     val isReconnecting: Boolean = false,
     val reconnectAttempt: Int = 0,
     val winnerDisplayMode: WinnerDisplayMode = WinnerDisplayMode.PYRAMID,
+    val winnerLimit: Int = 200,
     val streamBrandName: String = "",
-    val streamLogoPath: String = ""
+    val roundIntegrityError: String? = null,
+    val roundFinished: Boolean = false,
+    val roundPendingSave: Boolean = false,
+    val uniqueParticipants: Int = 0,
+    val inboxStats: com.example.domain.RoundInboxStats = com.example.domain.RoundInboxStats(),
+    val streamLogoPath: String = "",
+    val audienceBackground: String = "",
+    val audienceDim: Float = .62f,
+    val localPractice: Boolean = false,
+    val resultRoundMode: RoundMode? = null,
+    val resultQuestionLabel: String? = null
 )
 
 internal data class QuestionVersion(
@@ -258,6 +285,7 @@ internal fun reconcileActiveQueueState(
                     answerVisibility = AnswerVisibilityState.MASKED,
                     winners = emptyList(),
                     processedCommentsCount = 0,
+                    uniqueParticipants = 0, roundFinished = false, roundIntegrityError = null,
                     commentsPerSecond = 0
                 ),
                 action = QueueEngineAction.ClearEngine
@@ -294,6 +322,7 @@ internal fun reconcileActiveQueueState(
                     answerVisibility = AnswerVisibilityState.MASKED,
                     winners = emptyList(),
                     processedCommentsCount = 0,
+                    uniqueParticipants = 0, roundFinished = false, roundIntegrityError = null,
                     commentsPerSecond = 0
                 ),
                 action = QueueEngineAction.BindFreshRound(foundItem)
@@ -313,6 +342,7 @@ internal fun reconcileActiveQueueState(
                 answerVisibility = AnswerVisibilityState.MASKED,
                 winners = emptyList(),
                 processedCommentsCount = 0,
+                    uniqueParticipants = 0, roundFinished = false, roundIntegrityError = null,
                 commentsPerSecond = 0
             ),
             action = QueueEngineAction.BindFreshRound(replacement)
@@ -332,6 +362,7 @@ internal fun reconcileActiveQueueState(
             answerVisibility = AnswerVisibilityState.MASKED,
             winners = emptyList(),
             processedCommentsCount = 0,
+                    uniqueParticipants = 0, roundFinished = false, roundIntegrityError = null,
             commentsPerSecond = 0
         ),
         action = QueueEngineAction.BindFreshRound(initialItem)
@@ -401,6 +432,27 @@ internal fun applyGatewayEvent(
     )
 }
 
+internal val practiceQuestion = QueueItem(
+    id = "practice_local", itemInstanceId = "practice_v1",
+    promptLabel = "ما عاصمة العراق؟", answers = listOf("بغداد")
+)
+
+internal fun cloudMessage(error: Throwable, fallback: String): String {
+    val code = generateSequence(error) { it.cause }.filterIsInstance<FirebaseFirestoreException>().firstOrNull()?.code
+    val detail = when (code) {
+        FirebaseFirestoreException.Code.PERMISSION_DENIED -> "رفضت الخدمة الوصول. راجع صلاحيات الحساب وإعدادات Firebase."
+        FirebaseFirestoreException.Code.UNAUTHENTICATED -> "انتهت صلاحية الدخول. سجّل الدخول مجددًا."
+        FirebaseFirestoreException.Code.NOT_FOUND -> "تعذّر العثور على البيانات المطلوبة."
+        FirebaseFirestoreException.Code.RESOURCE_EXHAUSTED -> "بلغت الخدمة حد الاستخدام. حاول لاحقًا."
+        FirebaseFirestoreException.Code.UNAVAILABLE, FirebaseFirestoreException.Code.DEADLINE_EXCEEDED -> "تحقق من الإنترنت ثم أعد المحاولة."
+        else -> "أعد المحاولة بعد التحقق من الاتصال."
+    }
+    return "$fallback. $detail" + if (com.example.BuildConfig.DEBUG && code != null) " ($code)" else ""
+}
+
+data class QuestionWrite(val busy: Boolean = false, val error: String? = null, val completed: Long = 0)
+
+@OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class LiveSessionViewModel(
     private val userId: String,
     private val displayName: String,
@@ -408,16 +460,26 @@ class LiveSessionViewModel(
     private val initialTiktokUsername: String,
     private val repository: TaraqqubRepository,
     private val liveGateway: TikTokLiveGateway,
-    private val securePrefs: SecurePrefs
+    private val securePrefs: SecurePrefs,
+    private val appContext: android.content.Context? = null
 ) : ViewModel() {
+
+    @Volatile private var deletingOrDeleted = false
+    private fun canUseSession() = !deletingOrDeleted && repository.isSessionActive()
 
     private val matchEngine = LiveMatchEngine()
 
-    // Bounded non-blocking channel guarantees zero OOM & zero collector stall under live floods
-    private val commentChannel = Channel<LiveComment>(
-        capacity = 2048,
-        onBufferOverflow = BufferOverflow.DROP_OLDEST
-    )
+    private val inbox = RoundEventInbox()
+    // Only a wake-up signal is conflated; competition data is never conflated.
+    private val wake = Channel<Unit>(Channel.CONFLATED)
+    private var roundId = ""
+    private var frozenItem: QueueItem? = null
+    private var frozenMode = RoundMode.SIMULATION
+    private var frozenUsername = ""
+    private var pendingCompletion: CompletedRoundTransition? = null
+    private var latestAccepted: LiveComment? = null
+    private var beforePractice: QuestionVersion? = null
+    private var beforePracticeUser = ""
 
     private val _liveState = MutableStateFlow(
         LiveBoardState(
@@ -425,8 +487,11 @@ class LiveSessionViewModel(
             bridgeApiKeySet = securePrefs.getBridgeApiKey().isNotBlank(),
             screenPrivacyEnabled = securePrefs.isScreenPrivacyEnabled(),
             winnerDisplayMode = securePrefs.getWinnerDisplayMode(),
+        winnerLimit = securePrefs.getWinnerLimit(),
             streamBrandName = securePrefs.getStreamBrandName(),
-            streamLogoPath = securePrefs.getStreamLogoPath()
+            streamLogoPath = securePrefs.getStreamLogoPath(),
+            audienceBackground = securePrefs.getAudienceBackground(),
+            audienceDim = securePrefs.getAudienceDim()
         )
     )
     val liveState: StateFlow<LiveBoardState> = _liveState.asStateFlow()
@@ -434,20 +499,50 @@ class LiveSessionViewModel(
     private val _messages = MutableSharedFlow<String>(extraBufferCapacity = 16)
     val messages: SharedFlow<String> = _messages.asSharedFlow()
 
-    val profileState: StateFlow<UiState<UserProfile?>> = repository.observeProfile()
-        .map<UserProfile?, UiState<UserProfile?>> { UiState.Success(it) }
-        .catch { error -> handleStreamError(error, "تعذّر تحميل بيانات الحساب") }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), UiState.Loading)
+    private val reload = MutableStateFlow(0)
+    private val _profileIssue = MutableStateFlow<String?>(null)
+    val profileIssue = _profileIssue.asStateFlow()
+    private val _developerTools = MutableStateFlow(false)
+    val developerTools = _developerTools.asStateFlow()
+    private var setupJob: Job? = null
+    private val _questionWrite = MutableStateFlow(QuestionWrite())
+    val questionWrite = _questionWrite.asStateFlow()
+    fun clearWriteError() { _questionWrite.update { it.copy(error = null) } }
 
-    val queueState: StateFlow<UiState<List<QueueItem>>> = repository.observeQueue()
-        .map<List<QueueItem>, UiState<List<QueueItem>>> { UiState.Success(it) }
-        .catch { error -> handleStreamError(error, "تعذّر تحميل طابور الإجابات") }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), UiState.Loading)
+    private fun <T> observeCloud(message: String, source: () -> kotlinx.coroutines.flow.Flow<T>): StateFlow<UiState<T>> =
+        reload.flatMapLatest {
+            source().map<T, UiState<T>> { UiState.Success(it) }
+                .onStart { emit(UiState.Loading) }
+                .catch { error -> handleStreamError(error, message) }
+        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), UiState.Loading)
 
-    val roundsState: StateFlow<UiState<List<RoundHistory>>> = repository.observeRounds()
-        .map<List<RoundHistory>, UiState<List<RoundHistory>>> { UiState.Success(it) }
-        .catch { error -> handleStreamError(error, "تعذّر تحميل سجل الجولات") }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), UiState.Loading)
+    val profileState = observeCloud("تعذّر تحميل الحساب", repository::observeProfile)
+    val queueState = observeCloud("تعذّر تحميل الأسئلة", repository::observeQueue)
+    val roundsState = observeCloud("تعذّر تحميل السجل", repository::observeRounds)
+
+    fun retryCloud() {
+        if (!canUseSession() || setupJob?.isActive == true) return
+        prepareAccount("", refreshToken = true)
+    }
+
+    private fun prepareAccount(initial: String, refreshToken: Boolean = false) {
+        _profileIssue.value = null
+        setupJob = viewModelScope.launch {
+            if (refreshToken) {
+                try { FirebaseAuth.getInstance().currentUser?.getIdToken(true)?.await() }
+                catch (e: CancellationException) { throw e }
+                catch (_: Exception) {
+                    _profileIssue.value = "تعذر تجديد جلسة الحساب. تحقق من الإنترنت أو سجل الدخول مجدداً."
+                    return@launch
+                }
+            }
+            if (!canUseSession()) return@launch
+            repository.ensureProfileExists(displayName, email, initial)
+                .onFailure { _profileIssue.value = cloudMessage(it, "تعذر تهيئة الحساب") }
+                .onSuccess { repository.pruneExpiredRounds() }
+            if (refreshToken && canUseSession()) reload.update { it + 1 }
+        }
+    }
 
     private val consumerErrorHandler = CoroutineExceptionHandler { _, _ ->
         _messages.tryEmit("حدث خطأ غير متوقع أثناء معالجة التعليقات — تم الحفاظ على الجلسة")
@@ -458,19 +553,19 @@ class LiveSessionViewModel(
     @Volatile
     private var activeRoundGeneration: Long = 0L
 
-    @Volatile
-    private var lastSavedRoundId: String? = null
 
     @Volatile
     private var userRequestedDisconnect: Boolean = false
 
     init {
-        viewModelScope.launch {
-            val result = repository.ensureProfileExists(displayName, email, initialTiktokUsername)
-            result.onFailure {
-                _messages.tryEmit(it.localizedMessage ?: "تعذّر تهيئة ملف الحساب")
-            }
-            repository.pruneExpiredRounds()
+        prepareAccount(initialTiktokUsername, refreshToken = true)
+        if (com.example.BuildConfig.DEBUG) viewModelScope.launch {
+            try {
+                val user = FirebaseAuth.getInstance().currentUser
+                _developerTools.value = user != null && user.uid == userId &&
+                    user.getIdToken(true).await().claims["taraqub_developer"] == true
+            } catch (e: CancellationException) { throw e }
+            catch (_: Exception) { _developerTools.value = false }
         }
         startCommentConsumer()
         observeGatewayEvents()
@@ -482,9 +577,18 @@ class LiveSessionViewModel(
             queueState.collect { state ->
                 if (state is UiState.Success) {
                     val list = state.data
-                    val smartArabic = currentProfile().smartArabicMatch
                     synchronized(roundTransitionLock) {
                         val current = _liveState.value
+                        if (current.localPractice || current.isSavingRound || current.roundPendingSave) return@synchronized
+                        if (current.roundStarted && !current.roundFinished) {
+                            val frozen = frozenItem
+                            val item = list.firstOrNull { frozen != null && it.id == frozen.id && it.itemInstanceId == frozen.itemInstanceId }
+                            if (frozen == null || item == null || item.answers != frozen.answers || item.promptLabel != frozen.promptLabel) {
+                                inbox.invalidate("Question changed during round")
+                                publishIntegrity()
+                                return@synchronized
+                            }
+                        }
                         val reconciled = reconcileActiveQueueState(current, list)
                         when (val action = reconciled.action) {
                             QueueEngineAction.None -> {
@@ -493,16 +597,11 @@ class LiveSessionViewModel(
                                 }
                             }
                             QueueEngineAction.ClearEngine -> {
-                                activeRoundGeneration = matchEngine.clearRound()
+                                clearEngine()
                                 _liveState.value = reconciled.state
                             }
                             is QueueEngineAction.BindFreshRound -> {
-                                activeRoundGeneration = matchEngine.startRound(
-                                    itemId = action.item.id,
-                                    itemInstanceId = action.item.itemInstanceId.trim(),
-                                    rawAnswers = action.item.answers,
-                                    smartArabicMatch = smartArabic
-                                )
+                                bindEngine(action.item, false)
                                 _liveState.value = reconciled.state
                             }
                         }
@@ -512,107 +611,143 @@ class LiveSessionViewModel(
         }
     }
 
-    /**
-     * Thread-safe, ultra-smooth consumer:
-     * - Evaluates every comment on Dispatchers.Default in deterministic arrival order
-     * - Reads authoritative round generation, winner list, and processed counter atomically from LiveMatchEngine
-     * - Rejects stale flushes from prior round generations so resets/switches never bleed data
-     * - Emits IMMEDIATELY whenever a new winner matches; throttles non-winner telemetry to ~10Hz (100ms)
-     */
+    private fun clearEngine() {
+        activeRoundGeneration = matchEngine.clearRound()
+        inbox.reset(activeRoundGeneration, null, System.nanoTime(), false)
+        frozenItem = null
+        latestAccepted = null
+    }
+
+    private fun bindEngine(item: QueueItem, running: Boolean) {
+        val now = System.nanoTime()
+        val source = if (running) liveGateway.currentIngressSource() else null
+        // Freeze all matching options from one profile snapshot for this round.
+        val matchProfile = currentProfile()
+        activeRoundGeneration = matchEngine.startRound(
+            itemId = item.id, itemInstanceId = item.itemInstanceId.trim(),
+            rawAnswers = item.answers, smartArabicMatch = matchProfile.smartArabicMatch,
+            startNano = now, wholeMessageOnly = true, winnerLimit = _liveState.value.winnerLimit,
+            equivalentDigits = matchProfile.equivalentDigits, equivalentCommas = matchProfile.equivalentCommas
+        )
+        inbox.reset(activeRoundGeneration, source, now, running)
+        if (running && source == null) inbox.invalidate("No active source")
+        frozenItem = item.copy(answers = item.answers.toList())
+        frozenMode = source?.mode ?: RoundMode.SIMULATION
+        frozenUsername = _liveState.value.connectedUsername
+        roundId = UUID.randomUUID().toString()
+        latestAccepted = null
+    }
+
+    private fun publishIntegrity() {
+        if (inbox.invalidReason != null && _liveState.value.roundIntegrityError == null) {
+            val message = "تعذر ضمان اكتمال التعليقات؛ الجولة غير صالحة للحفظ. أعد ضبطها."
+            _liveState.update { it.copy(roundIntegrityError = message, roundRunning = false, commentsPerSecond = 0, inboxStats = inbox.stats()) }
+            _messages.tryEmit(message)
+        }
+    }
+
+    private fun publishSnapshot(cps: Int? = null, winner: Boolean = false) {
+        val snapshot = matchEngine.getSnapshot()
+        val comment = latestAccepted
+        _liveState.update { current ->
+            current.copy(winners = snapshot.winners, processedCommentsCount = snapshot.processedCommentsCount,
+                inboxStats = inbox.stats(),
+                uniqueParticipants = snapshot.uniqueParticipants,
+                commentsPerSecond = if (current.roundRunning) (cps ?: current.commentsPerSecond) else 0,
+                latestCommentUser = comment?.let { it.displayName.ifBlank { it.uniqueUsername } }.orEmpty(),
+                latestCommentPreview = if (current.answerVisibility == AnswerVisibilityState.REVEALED)
+                    ArabicNormalizer.takeCodePoints(comment?.text.orEmpty(), 40) else "",
+                lastWinnerTimestampMs = if (winner) System.currentTimeMillis() else current.lastWinnerTimestampMs)
+        }
+    }
+
     private fun startCommentConsumer() {
+        liveGateway.setCompetitionSink(object : CompetitionIngressSink {
+            override fun begin(source: IngressSource, receivedNano: Long): IngressTicket? = synchronized(roundTransitionLock) {
+                if (!canUseSession() || liveGateway.currentIngressSource() != source) null
+                else inbox.begin(source, receivedNano).also { publishIntegrity() }
+            }
+            override fun complete(ticket: IngressTicket, frame: IngressFrame) {
+                synchronized(roundTransitionLock) {
+                    if (!canUseSession()) return
+                    inbox.complete(ticket, frame)
+                    publishIntegrity()
+                }
+                wake.trySend(Unit)
+            }
+            override fun sourceLost(source: IngressSource) {
+                synchronized(roundTransitionLock) {
+                    inbox.sourceLost(source)
+                    publishIntegrity()
+                }
+            }
+        })
         viewModelScope.launch(Dispatchers.Default + consumerErrorHandler) {
-            var lastUiFlushNano = System.nanoTime()
-            var windowStartNano = lastUiFlushNano
-            var windowComments = 0
-            var latestCps = 0
-            var lastObservedGeneration = activeRoundGeneration
-
-            for (comment in commentChannel) {
-                val nowNano = System.nanoTime()
-                val currentGen = activeRoundGeneration
-                if (currentGen != lastObservedGeneration) {
-                    lastObservedGeneration = currentGen
-                    windowComments = 0
-                    latestCps = 0
-                    windowStartNano = nowNano
-                    lastUiFlushNano = nowNano
-                }
-
-                windowComments++
-                if (nowNano - windowStartNano >= 1_000_000_000L) {
-                    latestCps = windowComments
-                    windowComments = 0
-                    windowStartNano = nowNano
-                }
-
-                val stateSnapshot = _liveState.value
-                val result = if (stateSnapshot.roundRunning) {
-                    matchEngine.processCommentWithSnapshot(comment)
-                } else {
-                    null
-                }
-
-                val hasNewWinner = result?.matchedWinner != null
-                val shouldFlush = hasNewWinner || (nowNano - lastUiFlushNano) >= 100_000_000L
-                if (shouldFlush) {
-                    val flushUser = comment.displayName.ifBlank { comment.uniqueUsername }
-                    val isSpoilerHidden = stateSnapshot.answerVisibility == AnswerVisibilityState.MASKED
-                    val flushPreview = if (hasNewWinner && isSpoilerHidden) {
-                        "إجابة صحيحة (مخفية)"
-                    } else {
-                        ArabicNormalizer.takeCodePoints(comment.text, 40)
-                    }
-                    val flushCps = latestCps
-                    val winnerTime = if (hasNewWinner) System.currentTimeMillis() else 0L
-                    lastUiFlushNano = nowNano
-
-                    _liveState.update { current ->
-                        if (result == null) {
-                            current.copy(
-                                commentsPerSecond = if (current.roundRunning) flushCps else 0,
-                                latestCommentUser = flushUser,
-                                latestCommentPreview = flushPreview
-                            )
-                        } else if (
-                            !current.roundRunning ||
-                            result.generation != activeRoundGeneration ||
-                            (result.itemId != null && result.itemId != current.activeQueueItemId) ||
-                            (result.itemId != null && (result.itemInstanceId ?: "") != (current.activeQueueItemInstanceId?.trim() ?: ""))
-                        ) {
-                            // Stale evaluation from before pause/reset/question switch/slot replace — discard safely
-                            current
-                        } else {
-                            current.copy(
-                                processedCommentsCount = result.processedCommentsCount,
-                                commentsPerSecond = flushCps,
-                                winners = result.winnersSnapshot ?: current.winners,
-                                latestCommentUser = flushUser,
-                                latestCommentPreview = flushPreview,
-                                lastWinnerTimestampMs = if (hasNewWinner) winnerTime else current.lastWinnerTimestampMs
-                            )
+            try {
+                for (signal in wake) {
+                    while (canUseSession()) {
+                        val consumed = synchronized(roundTransitionLock) {
+                            val comment = inbox.poll() ?: return@synchronized false
+                            val result = matchEngine.processCommentWithSnapshot(comment)
+                            inbox.processed()
+                            latestAccepted = comment
+                            if (matchEngine.isIntegrityLost()) inbox.invalidate("Participant/event tracking limit")
+                            if (result.matchedWinner != null) publishSnapshot(winner = true)
+                            publishIntegrity()
+                            true
                         }
+                        if (!consumed) break
+                    }
+                }
+            } finally {
+                synchronized(roundTransitionLock) {
+                    if (canUseSession() && _liveState.value.roundStarted && !_liveState.value.roundFinished) {
+                        inbox.invalidate("Consumer stopped", true)
+                        publishIntegrity()
                     }
                 }
             }
         }
-
-        viewModelScope.launch(consumerErrorHandler) {
-            liveGateway.comments.collect { comment ->
-                commentChannel.trySend(comment)
+        viewModelScope.launch(Dispatchers.Default + consumerErrorHandler) {
+            var oldGeneration = Long.MIN_VALUE
+            var oldCount = 0
+            var oldNano = System.nanoTime()
+            while (canUseSession()) {
+                delay(100)
+                synchronized(roundTransitionLock) {
+                    if (oldGeneration != activeRoundGeneration) {
+                        oldGeneration = activeRoundGeneration; oldCount = 0; oldNano = System.nanoTime()
+                    }
+                    if (_liveState.value.roundStarted && !_liveState.value.roundFinished) {
+                        val now = System.nanoTime()
+                        val count = matchEngine.getTotalCommentsProcessed()
+                        val cps = if (now - oldNano >= 1_000_000_000L) {
+                            ((count - oldCount) * 1_000_000_000L / (now - oldNano)).toInt().also {
+                                oldCount = count; oldNano = now
+                            }
+                        } else null
+                        publishSnapshot(cps)
+                    }
+                }
             }
         }
     }
+
+    private fun controlsLocked(): Boolean = _liveState.value.let { it.isSavingRound || it.roundPendingSave }
+    private fun queueEditBlocked(): Boolean = controlsLocked() || _liveState.value.let { it.roundStarted && !it.roundFinished }
 
     private fun observeGatewayEvents() {
         viewModelScope.launch {
             liveGateway.statusEvents.collect { event ->
-                _liveState.update { state ->
+                if (!canUseSession()) return@collect
+                if (event is GatewayEvent.Error || event is GatewayEvent.Disconnected) appContext?.let { com.example.background.LiveConnectionService.stop(it) }
+                synchronized(roundTransitionLock) { _liveState.update { state ->
                     applyGatewayEvent(
                         state = state,
                         event = event,
                         userInitiatedDisconnect = userRequestedDisconnect
                     )
-                }
+                } }
             }
         }
     }
@@ -629,6 +764,7 @@ class LiveSessionViewModel(
         )
 
     fun currentActiveItem(): QueueItem? {
+        if (_liveState.value.localPractice) return practiceQuestion
         val list = currentQueueItems()
         return resolveActiveQuestionByVersion(_liveState.value, list)
     }
@@ -636,17 +772,39 @@ class LiveSessionViewModel(
     private fun isVersionPresentInQueue(version: QuestionVersion): Boolean =
         currentQueueItems().any { version.matches(it) }
 
+    suspend fun verifyAndSaveOwnership(usernameInput: String): Boolean {
+        if (!canUseSession()) return false
+        val clean = ArabicNormalizer.sanitizeTikTokUsername(usernameInput)
+        if (!ArabicNormalizer.isValidTikTokUsername(clean)) return false
+        if (!repository.hasVerifiedBroadcastHandle(clean)) return false
+        if (currentProfile().tiktokUsername != clean) repository.updateProfileSettings(mapOf("tiktokUsername" to clean)).getOrThrow()
+        return canUseSession()
+    }
+
     fun connectLiveStream(usernameInput: String) {
+        if (!canUseSession()) return
+        if (queueEditBlocked()) { _messages.tryEmit("أنهِ الجولة الحالية أو أعد ضبطها قبل تغيير الاتصال"); return }
         val cleanUser = ArabicNormalizer.sanitizeTikTokUsername(usernameInput)
         if (!ArabicNormalizer.isValidTikTokUsername(cleanUser)) {
             _messages.tryEmit("اكتب اسم حسابك على تيك توك بشكل صحيح")
             return
         }
         val profile = currentProfile()
-        val apiKey = securePrefs.getBridgeApiKey()
+        val endpoint = TikTokRelayPool.keyEndpoint(profile.wssBridgeUrl)
+        val apiKey = endpoint?.let { securePrefs.getBridgeApiKey(it) }.orEmpty()
         userRequestedDisconnect = false
-        _liveState.update { it.copy(connectedUsername = cleanUser, connectionError = null, isReconnecting = false) }
         viewModelScope.launch {
+            val verified = try { repository.hasVerifiedBroadcastHandle(cleanUser) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { false }
+            if (!verified || !canUseSession() || queueEditBlocked()) {
+                _liveState.update { it.copy(connectionError = "لم يتم إثبات ملكية الحساب. تحقق رسميًا قبل تشغيل البث.") }
+                _messages.tryEmit("يتطلب تشغيل البث إثبات ملكية الحساب")
+                return@launch
+            }
+            if (appContext != null && !com.example.background.LiveConnectionService.start(appContext)) {
+                _messages.tryEmit("تعذر تشغيل حماية الاتصال في الخلفية. افتح التطبيق وحاول مجدداً.")
+                return@launch
+            }
+            _liveState.update { it.copy(connectedUsername = cleanUser, connectionError = null, isReconnecting = false) }
             executeLiveConnectWithPersist(
                 startConnection = { liveGateway.connectLive(cleanUser, profile.wssBridgeUrl, apiKey) },
                 persistUsername = { repository.updateProfileSettings(mapOf("tiktokUsername" to cleanUser)) },
@@ -658,7 +816,22 @@ class LiveSessionViewModel(
         }
     }
 
-    fun startSimulationStream(usernameInput: String, burstMode: Boolean = false) {
+    fun startSimulationStream(usernameInput: String, burstMode: Boolean = false, sample: Boolean = false) {
+        if (!canUseSession() || !_developerTools.value) return
+        if (queueEditBlocked() || _questionWrite.value.busy) {
+            _messages.tryEmit("أنهِ الجولة أو أعد ضبطها وانتظر اكتمال الحفظ أولًا")
+            return
+        }
+        if (liveGateway.currentIngressSource()?.mode == RoundMode.LIVE) {
+            _messages.tryEmit("افصل البث المباشر قبل المحاكاة")
+            return
+        }
+        val active = if (sample) practiceQuestion else currentActiveItem() ?: practiceQuestion
+        val local = active === practiceQuestion
+        if (local) {
+            beforePractice = currentActiveItem()?.let { QuestionVersion(it.id, it.itemInstanceId.trim()) }
+            beforePracticeUser = _liveState.value.connectedUsername
+        }
         userRequestedDisconnect = false
         val cleanUser = ArabicNormalizer.sanitizeTikTokUsername(usernameInput)
             .ifBlank { currentProfile().tiktokUsername.ifBlank { "taraqqub_live" } }
@@ -672,21 +845,46 @@ class LiveSessionViewModel(
         }
         liveGateway.startSimulation(
             username = cleanUser,
-            activeAnswersProvider = { currentActiveItem()?.answers.orEmpty() },
+            activeAnswersProvider = { if (local) practiceQuestion.answers else currentActiveItem()?.answers.orEmpty() },
             scope = viewModelScope,
             burstMode = burstMode
         )
-        val active = currentActiveItem()
-        if (active != null) {
-            startFreshRoundInternal(active, running = true)
-        } else {
-            _messages.tryEmit("أضف إجابة واحدة على الأقل في طابور الـ 40 إجابة أولاً")
+        startFreshRoundInternal(active, running = true)
+    }
+
+    fun endPractice() {
+        if (!_liveState.value.localPractice || controlsLocked()) return
+        synchronized(roundTransitionLock) {
+            inbox.close()
+            clearEngine()
+            val old = _liveState.value
+            _liveState.value = old.copy(localPractice = false, roundStarted = false, roundRunning = false,
+                roundFinished = false, roundIntegrityError = null, resultQuestionLabel = null, resultRoundMode = null,
+                activeQueueItemId = null, activeQueueItemInstanceId = null, activeQueueIndex = 0,
+                winners = emptyList(), uniqueParticipants = 0, processedCommentsCount = 0, commentsPerSecond = 0,
+                latestCommentPreview = "", latestCommentUser = "", connectionStatus = LiveConnectionStatus.DISCONNECTED,
+                connectedUsername = beforePracticeUser, simulationBurstMode = false, connectionError = null)
+            val questions = currentQueueItems()
+            (questions.firstOrNull { beforePractice?.matches(it) == true } ?: questions.firstOrNull())
+                ?.let { startFreshRoundInternal(it, false) }
+            beforePractice = null
         }
+        liveGateway.disconnect()
+    }
+
+    fun stopLiveFromNotification() {
+        userRequestedDisconnect = true
+        liveGateway.disconnect()
+        _liveState.update { it.copy(roundRunning = false, commentsPerSecond = 0, isReconnecting = false, reconnectAttempt = 0) }
+        appContext?.let { com.example.background.LiveConnectionService.stop(it) }
     }
 
     fun disconnectStream() {
+        if (!canUseSession() || controlsLocked()) return
+        if (_liveState.value.localPractice) { endPractice(); return }
         userRequestedDisconnect = true
         liveGateway.disconnect()
+        appContext?.let { com.example.background.LiveConnectionService.stop(it) }
         _liveState.update {
             it.copy(
                 roundRunning = false,
@@ -698,218 +896,96 @@ class LiveSessionViewModel(
     }
 
     private fun startFreshRoundInternal(item: QueueItem, running: Boolean) {
-        val list = currentQueueItems()
-        val idx = list.indexOfFirst { it.id == item.id }.takeIf { it >= 0 } ?: 0
-        val smartArabic = currentProfile().smartArabicMatch
-        val instanceId = item.itemInstanceId.trim()
         synchronized(roundTransitionLock) {
-            activeRoundGeneration = matchEngine.startRound(
-                itemId = item.id,
-                itemInstanceId = instanceId,
-                rawAnswers = item.answers,
-                smartArabicMatch = smartArabic
-            )
-            _liveState.update {
-                it.copy(
-                    activeQueueItemId = item.id,
-                    activeQueueItemInstanceId = instanceId,
-                    activeQueueIndex = idx,
-                    roundStarted = running,
-                    roundRunning = running,
-                    answerVisibility = AnswerVisibilityState.MASKED,
-                    winners = emptyList(),
-                    processedCommentsCount = 0,
-                    commentsPerSecond = 0
-                )
+            if (controlsLocked()) return
+            if (running && liveGateway.currentIngressSource() == null) {
+                _messages.tryEmit("اتصل بالبث أولاً")
+                return
             }
-        }
-        if (running) {
-            val capturedVersion = QuestionVersion(item.id, instanceId)
-            viewModelScope.launch {
-                executeVersionedQueueUpdate(
-                    targetVersion = capturedVersion,
-                    isVersionStillCurrent = {
-                        synchronized(roundTransitionLock) {
-                            capturedVersion.matches(_liveState.value) && isVersionPresentInQueue(capturedVersion)
-                        }
-                    },
-                    updateRemote = { version ->
-                        repository.updateQueueItem(
-                            itemId = version.id,
-                            status = QueueItemStatus.ACTIVE,
-                            expectedInstanceId = version.instanceId
-                        )
-                    }
-                ).let { outcome ->
-                    if (outcome is RevealOutcome.Failed) {
-                        _messages.tryEmit("تعذّر تحديث حالة السؤال في السحابة — تحقّق من الاتصال")
-                    }
-                }
-            }
+            bindEngine(item, running)
+            val idx = currentQueueItems().indexOfFirst { it.id == item.id }.coerceAtLeast(0)
+            _liveState.update { it.copy(activeQueueItemId = item.id,
+                activeQueueItemInstanceId = item.itemInstanceId.trim(), activeQueueIndex = idx,
+                localPractice = item === practiceQuestion, roundStarted = running, roundRunning = running, roundFinished = false,
+                resultRoundMode = if (running) frozenMode else null,
+                resultQuestionLabel = if (running) item.promptLabel.ifBlank { "السؤال ${idx + 1}" } else null,
+                roundPendingSave = false, roundIntegrityError = null,
+                answerVisibility = AnswerVisibilityState.MASKED, winners = emptyList(),
+                processedCommentsCount = 0, uniqueParticipants = 0, inboxStats = inbox.stats(), commentsPerSecond = 0,
+                latestCommentUser = "", latestCommentPreview = "", lastWinnerTimestampMs = 0L) }
+            publishIntegrity()
         }
     }
 
-    /**
-     * Starts a fresh round if the active question has not started yet,
-     * OR resumes a paused round for the exact same question VERSION (id + itemInstanceId)
-     * WITHOUT wiping winners or counters.
-     */
     fun startOrResumeRound() {
-        val active = currentActiveItem()
-        if (active == null) {
-            _messages.tryEmit("أضف إجابة واحدة على الأقل في طابور الـ 40 إجابة أولاً")
-            return
-        }
-        val activeInstance = active.itemInstanceId.trim()
-        val canResume = synchronized(roundTransitionLock) {
+        if (!canUseSession()) return
+        synchronized(roundTransitionLock) {
             val state = _liveState.value
-            if (
-                state.roundStarted &&
-                (state.activeQueueItemInstanceId?.trim() ?: "") == activeInstance &&
-                matchEngine.hasActiveRoundFor(active.id, activeInstance)
-            ) {
-                _liveState.update { it.copy(roundRunning = true) }
-                true
-            } else {
-                false
+            if (controlsLocked() || state.roundFinished || state.roundIntegrityError != null || state.roundRunning) return
+            if (liveGateway.currentIngressSource() == null) {
+                _messages.tryEmit("افحص اتصال البث أولاً")
+                return
             }
-        }
-        if (canResume) {
-            val capturedVersion = QuestionVersion(active.id, activeInstance)
-            viewModelScope.launch {
-                executeVersionedQueueUpdate(
-                    targetVersion = capturedVersion,
-                    isVersionStillCurrent = {
-                        synchronized(roundTransitionLock) {
-                            capturedVersion.matches(_liveState.value) && isVersionPresentInQueue(capturedVersion)
-                        }
-                    },
-                    updateRemote = { version ->
-                        repository.updateQueueItem(
-                            itemId = version.id,
-                            status = QueueItemStatus.ACTIVE,
-                            expectedInstanceId = version.instanceId
-                        )
-                    }
-                ).let { outcome ->
-                    if (outcome is RevealOutcome.Failed) {
-                        _messages.tryEmit("تعذّر تحديث حالة السؤال في السحابة — تحقّق من الاتصال")
-                    }
+            val active = currentActiveItem() ?: return
+            if (state.roundStarted) {
+                if (inbox.resume(liveGateway.currentIngressSource(), System.nanoTime())) {
+                    _liveState.update { it.copy(roundRunning = true) }
+                } else {
+                    inbox.invalidate("Source changed")
+                    publishIntegrity()
                 }
+            } else {
+                if (active.parsedStatus == QueueItemStatus.COMPLETED && liveGateway.currentIngressSource()?.mode == RoundMode.LIVE) {
+                    _messages.tryEmit("هذا السؤال مكتمل. اختر سؤالًا آخر من القائمة")
+                    return
+                }
+                startFreshRoundInternal(active, running = true)
             }
-            return
         }
-        startFreshRoundInternal(active, running = true)
     }
 
     fun pauseRound() {
+        if (!canUseSession()) return
         synchronized(roundTransitionLock) {
+            if (controlsLocked()) return
+            inbox.pause()
+            publishSnapshot()
             _liveState.update { it.copy(roundRunning = false, commentsPerSecond = 0) }
         }
     }
 
     fun resetCurrentRound() {
-        val active = currentActiveItem()
-        val smartArabic = currentProfile().smartArabicMatch
-        val list = currentQueueItems()
+        if (!canUseSession()) return
+        if (_liveState.value.localPractice) { endPractice(); return }
         synchronized(roundTransitionLock) {
+            if (controlsLocked()) return
+            val active = currentActiveItem() ?: currentQueueItems().firstOrNull()
             if (active != null) {
-                val idx = list.indexOfFirst { it.id == active.id }.takeIf { it >= 0 } ?: 0
-                val instanceId = active.itemInstanceId.trim()
-                activeRoundGeneration = matchEngine.startRound(
-                    itemId = active.id,
-                    itemInstanceId = instanceId,
-                    rawAnswers = active.answers,
-                    smartArabicMatch = smartArabic
-                )
-                _liveState.update {
-                    it.copy(
-                        activeQueueItemId = active.id,
-                        activeQueueItemInstanceId = instanceId,
-                        activeQueueIndex = idx,
-                        roundStarted = it.roundRunning,
-                        answerVisibility = AnswerVisibilityState.MASKED,
-                        winners = emptyList(),
-                        processedCommentsCount = 0,
-                        commentsPerSecond = 0
-                    )
-                }
+                startFreshRoundInternal(active, running = false)
             } else {
-                activeRoundGeneration = matchEngine.clearRound()
-                _liveState.update {
-                    it.copy(
-                        activeQueueItemId = null,
-                        activeQueueItemInstanceId = null,
-                        activeQueueIndex = 0,
-                        roundStarted = false,
-                        roundRunning = false,
-                        answerVisibility = AnswerVisibilityState.MASKED,
-                        winners = emptyList(),
-                        processedCommentsCount = 0,
-                        commentsPerSecond = 0
-                    )
-                }
+                clearEngine()
+                _liveState.update { it.copy(activeQueueItemId = null, activeQueueItemInstanceId = null,
+                    activeQueueIndex = 0, roundStarted = false, roundRunning = false, roundFinished = false,
+                    roundIntegrityError = null, winners = emptyList(), processedCommentsCount = 0,
+                    uniqueParticipants = 0, answerVisibility = AnswerVisibilityState.MASKED,
+                    latestCommentPreview = "", latestCommentUser = "", commentsPerSecond = 0) }
             }
         }
     }
 
     fun toggleRevealAnswer() {
-        val revealRequest: Pair<AnswerVisibilityState, QuestionVersion?> = synchronized(roundTransitionLock) {
-            val current = _liveState.value
-            val active = resolveActiveQuestionByVersion(current, currentQueueItems())
-            if (current.activeQueueItemId != null && active == null) {
-                _messages.tryEmit("تغيّرت نسخة السؤال — أُلغي كشف الإجابة")
-                return@synchronized null
-            }
-            val next = when (current.answerVisibility) {
-                AnswerVisibilityState.REVEALED -> AnswerVisibilityState.MASKED
-                AnswerVisibilityState.MASKED, AnswerVisibilityState.PEEKING -> AnswerVisibilityState.REVEALED
-            }
-            if (next == AnswerVisibilityState.MASKED) {
-                _liveState.value = current.copy(answerVisibility = AnswerVisibilityState.MASKED)
-            }
-            val version = active?.let { QuestionVersion(it.id, it.itemInstanceId.trim()) }
-            next to version
-        } ?: return
-
-        val (next, captured) = revealRequest
-        if (next == AnswerVisibilityState.REVEALED && captured != null) {
-            viewModelScope.launch {
-                val outcome = executeConditionalRevealResult(
-                    captured = captured,
-                    isVersionStillCurrent = {
-                        synchronized(roundTransitionLock) {
-                            captured.matches(_liveState.value) && isVersionPresentInQueue(captured)
-                        }
-                    },
-                    markRevealed = { version ->
-                        repository.updateQueueItem(
-                            itemId = version.id,
-                            status = QueueItemStatus.REVEALED,
-                            expectedInstanceId = version.instanceId
-                        )
-                    }
-                )
-                when (outcome) {
-                    RevealOutcome.Success -> {
-                        synchronized(roundTransitionLock) {
-                            if (captured.matches(_liveState.value) && isVersionPresentInQueue(captured)) {
-                                _liveState.update { it.copy(answerVisibility = AnswerVisibilityState.REVEALED) }
-                            }
-                        }
-                    }
-                    RevealOutcome.AbortedStaleVersion -> {
-                        _messages.tryEmit("تغيّرت نسخة السؤال — أُلغي كشف الإجابة لحماية السؤال الجديد")
-                    }
-                    is RevealOutcome.Failed -> {
-                        _messages.tryEmit("تعذّر كشف الإجابة سحابياً — تحقّق من الاتصال وأعد المحاولة")
-                    }
-                }
+        if (!canUseSession() || controlsLocked()) return
+        synchronized(roundTransitionLock) {
+            _liveState.update { current ->
+                val next = if (current.answerVisibility == AnswerVisibilityState.REVEALED)
+                    AnswerVisibilityState.MASKED else AnswerVisibilityState.REVEALED
+                current.copy(answerVisibility = next, latestCommentPreview = "")
             }
         }
     }
 
     fun setPeeking(peeking: Boolean) {
+        if (!canUseSession() || controlsLocked()) return
         _liveState.update { state ->
             if (state.answerVisibility == AnswerVisibilityState.REVEALED) state
             else state.copy(
@@ -918,148 +994,97 @@ class LiveSessionViewModel(
         }
     }
 
-    fun completeRoundAndAdvance() {
-        val list = currentQueueItems()
-        if (list.isEmpty()) return
-        val smartArabic = currentProfile().smartArabicMatch
-        val mode = _liveState.value.currentMode
-        val streamUser = _liveState.value.connectedUsername.ifBlank { currentProfile().tiktokUsername }
+    fun completeRoundAndAdvance() = completeRound(advanceAutomatically = true)
 
-        // Atomically verify exact (id + itemInstanceId) identity and snapshot completed round.
-        // Do NOT advance or clear winners until saveRound() succeeds in Firestore.
-        val transition = synchronized(roundTransitionLock) {
-            val current = _liveState.value
-            if (current.isSavingRound) return
-            val snapshot = matchEngine.getSnapshot()
-            val expectedId = snapshot.itemId ?: current.activeQueueItemId ?: return
-            val expectedInstance = if (snapshot.itemId != null) {
-                snapshot.itemInstanceId?.trim() ?: ""
-            } else {
-                current.activeQueueItemInstanceId?.trim() ?: ""
-            }
-            val expectedVersion = QuestionVersion(expectedId, expectedInstance)
-            val resolvedIdx = list.indexOfFirst { expectedVersion.matches(it) }
-            if (resolvedIdx < 0) {
-                _messages.tryEmit("تغيّرت نسخة السؤال — أُلغي إنهاء الجولة لحماية السؤال الجديد")
-                return
-            }
-            val resolvedCompleted = list[resolvedIdx]
-            val sameStateAndSnapshot = (snapshot.itemId == null || expectedVersion.matches(current))
-            val safeWinners = if (sameStateAndSnapshot) snapshot.winners else emptyList()
-            val safeProcessed = if (sameStateAndSnapshot) snapshot.processedCommentsCount else 0
+    fun finishAudienceRound() = completeRound(advanceAutomatically = false)
 
-            val targetNextIdx = if (resolvedIdx + 1 < list.size) resolvedIdx + 1 else 0
-            val targetNextItem = list[targetNextIdx]
-            val nextVersion = QuestionVersion(targetNextItem.id, targetNextItem.itemInstanceId.trim())
-            val wasRunning = current.roundRunning
-            val roundId = "rnd_${expectedId}_${expectedInstance.ifBlank { "legacy" }}_${snapshot.generation}"
-
-            _liveState.value = current.copy(
-                isSavingRound = true,
-                roundRunning = false,
-                commentsPerSecond = 0
-            )
-            CompletedRoundTransition(
-                roundId = roundId,
-                completedItem = resolvedCompleted,
-                completedVersion = expectedVersion,
-                completedIdx = resolvedIdx,
-                winners = safeWinners,
-                processedCount = safeProcessed,
-                nextIdx = targetNextIdx,
-                nextItem = targetNextItem,
-                nextVersion = nextVersion,
-                wasRunning = wasRunning
-            )
+    fun startNextAudienceRound() {
+        if (!canUseSession() || controlsLocked()) return
+        if (_liveState.value.localPractice) { endPractice(); return }
+        synchronized(roundTransitionLock) {
+            val state = _liveState.value
+            if (!state.roundFinished || state.roundIntegrityError != null || liveGateway.currentIngressSource() == null) return
+            val next = currentQueueItems().drop(state.activeQueueIndex + 1).firstOrNull { it.parsedStatus != QueueItemStatus.COMPLETED }
+            if (next != null) startFreshRoundInternal(next, running = true)
+            else _messages.tryEmit("لا توجد جولة أخرى في الطابور")
         }
+    }
 
+    private fun completeRound(advanceAutomatically: Boolean) {
+        if (!canUseSession()) return
+        if (_liveState.value.localPractice) {
+            if (advanceAutomatically) endPractice()
+            else synchronized(roundTransitionLock) {
+                inbox.pause()
+                publishSnapshot()
+                _liveState.update { it.copy(roundRunning = false, roundFinished = true, commentsPerSecond = 0) }
+            }
+            return
+        }
+        synchronized(roundTransitionLock) {
+            val current = _liveState.value
+            if (current.isSavingRound || !current.roundStarted || current.roundFinished || current.roundIntegrityError != null) return
+            if (pendingCompletion == null) {
+                if (!inbox.matches(liveGateway.currentIngressSource())) {
+                    inbox.invalidate("Source lost before close", true); publishIntegrity(); return
+                }
+                inbox.close()
+            }
+            _liveState.update { it.copy(isSavingRound = true, roundRunning = false, commentsPerSecond = 0) }
+        }
         viewModelScope.launch {
-            var advancedToNext = false
             try {
-                val alreadySaved = (lastSavedRoundId == transition.roundId)
-                val outcome = executeConditionalRoundCompletion(
-                    completedVersion = transition.completedVersion,
-                    nextVersion = transition.nextVersion,
-                    alreadySaved = alreadySaved,
-                    isCompletedStillCurrent = { isVersionPresentInQueue(transition.completedVersion) },
-                    isNextStillCurrent = { isVersionPresentInQueue(transition.nextVersion) },
-                    saveRound = {
-                        repository.saveCompletedRound(
-                            promptLabel = transition.completedItem.promptLabel.ifBlank { "السؤال ${transition.completedIdx + 1}" },
-                            revealedAnswer = transition.completedItem.answers.joinToString(" / "),
-                            tiktokUsername = streamUser,
-                            totalParticipants = transition.processedCount,
-                            winners = transition.winners,
-                            mode = mode,
-                            roundId = transition.roundId
-                        )
-                    },
-                    markCompleted = { version ->
-                        repository.updateQueueItem(
-                            itemId = version.id,
-                            status = QueueItemStatus.COMPLETED,
-                            expectedInstanceId = version.instanceId
-                        )
-                    },
-                    markNextActive = { version ->
-                        repository.updateQueueItem(
-                            itemId = version.id,
-                            status = QueueItemStatus.ACTIVE,
-                            expectedInstanceId = version.instanceId
-                        )
-                    },
-                    onRoundSaved = {
-                        lastSavedRoundId = transition.roundId
-                        _liveState.update { it.copy(lastRoundSavedAtMs = System.currentTimeMillis()) }
+                val drained = withTimeoutOrNull(3000L) {
+                    while (!synchronized(roundTransitionLock) { inbox.isDrained() || inbox.invalidReason != null }) delay(5)
+                    true
+                } ?: false
+                val transition = synchronized(roundTransitionLock) {
+                    if (!drained) inbox.invalidate("Drain deadline exceeded", true)
+                    if (inbox.invalidReason != null) { publishIntegrity(); return@synchronized null }
+                    pendingCompletion ?: run {
+                        val frozen = frozenItem ?: return@synchronized null
+                        val list = currentQueueItems()
+                        val idx = list.indexOfFirst { it.id == frozen.id && it.itemInstanceId == frozen.itemInstanceId }
+                        val actual = list.getOrNull(idx)
+                        if (actual == null || actual.answers != frozen.answers || actual.promptLabel != frozen.promptLabel) {
+                            inbox.invalidate("Question version changed"); publishIntegrity(); return@synchronized null
+                        }
+                        val snapshot = matchEngine.getSnapshot()
+                        val next = if (advanceAutomatically && currentProfile().autoAdvanceQueue) list.getOrNull(idx + 1)?.takeIf {
+                            it.parsedStatus != QueueItemStatus.COMPLETED
+                        } else null
+                        publishSnapshot()
+                        CompletedRoundTransition(roundId, frozen, next, snapshot.winners.toList(),
+                            snapshot.uniqueParticipants, frozenMode, frozenUsername, idx).also {
+                            pendingCompletion = it
+                            _liveState.update { state -> state.copy(roundPendingSave = true) }
+                        }
                     }
+                } ?: return@launch
+                val result = repository.saveCompletedRound(
+                    promptLabel = transition.item.promptLabel.ifBlank { "السؤال ${transition.index + 1}" },
+                    revealedAnswer = "",
+                    tiktokUsername = transition.username,
+                    totalParticipants = transition.participants,
+                    winners = transition.winners,
+                    mode = transition.mode,
+                    roundId = transition.id,
+                    completedItem = transition.item,
+                    nextItem = transition.next
                 )
-
-                when (outcome) {
-                    RoundCompletionOutcome.COMPLETED -> {
-                        synchronized(roundTransitionLock) {
-                            if (isVersionPresentInQueue(transition.nextVersion)) {
-                                activeRoundGeneration = matchEngine.startRound(
-                                    itemId = transition.nextVersion.id,
-                                    itemInstanceId = transition.nextVersion.instanceId,
-                                    rawAnswers = transition.nextItem.answers,
-                                    smartArabicMatch = smartArabic
-                                )
-                                _liveState.update {
-                                    it.copy(
-                                        activeQueueItemId = transition.nextVersion.id,
-                                        activeQueueItemInstanceId = transition.nextVersion.instanceId,
-                                        activeQueueIndex = transition.nextIdx,
-                                        roundStarted = transition.wasRunning,
-                                        roundRunning = transition.wasRunning,
-                                        answerVisibility = AnswerVisibilityState.MASKED,
-                                        winners = emptyList(),
-                                        processedCommentsCount = 0,
-                                        commentsPerSecond = 0
-                                    )
-                                }
-                                advancedToNext = true
-                            }
-                        }
-                        if (advancedToNext) {
-                            _messages.tryEmit("تم حفظ الجولة والانتقال إلى (${transition.nextIdx + 1} من ${list.size})")
+                if (result.isSuccess) {
+                    synchronized(roundTransitionLock) {
+                        pendingCompletion = null
+                        _liveState.update { it.copy(roundPendingSave = false, roundFinished = true,
+                            lastRoundSavedAtMs = System.currentTimeMillis(), isSavingRound = false) }
+                        val next = transition.next
+                        if (next != null && currentQueueItems().any { it.id == next.id && it.itemInstanceId == next.itemInstanceId && it.answers == next.answers && it.promptLabel == next.promptLabel }) {
+                            startFreshRoundInternal(next, running = false)
                         }
                     }
-                    RoundCompletionOutcome.SAVE_FAILED -> {
-                        synchronized(roundTransitionLock) {
-                            _liveState.update { it.copy(roundRunning = transition.wasRunning) }
-                        }
-                        _messages.tryEmit("تعذّر حفظ الجولة — تم الاحتفاظ بالفائزين والبيانات، تحقّق من الاتصال وأعد المحاولة")
-                    }
-                    RoundCompletionOutcome.STATUS_UPDATE_FAILED -> {
-                        synchronized(roundTransitionLock) {
-                            _liveState.update { it.copy(roundRunning = false) }
-                        }
-                        _messages.tryEmit("تم حفظ الجولة، لكن تعذّر تحديث حالة السؤال — أعد المحاولة لإكمال التحديث دون تكرار السجل")
-                    }
-                    RoundCompletionOutcome.ABORTED_BEFORE_SAVE,
-                    RoundCompletionOutcome.ABORTED_BEFORE_MARK_COMPLETED -> {
-                        _messages.tryEmit("تغيّرت نسخة السؤال في الطابور — أُلغي التحديث القديم لحماية السؤال الجديد")
-                    }
+                    _messages.tryEmit("تم حفظ الجولة بنجاح")
+                } else {
+                    _messages.tryEmit("تعذر تأكيد الحفظ؛ أعد المحاولة بنفس النتيجة دون بدء جولة جديدة")
                 }
             } finally {
                 _liveState.update { it.copy(isSavingRound = false) }
@@ -1068,78 +1093,83 @@ class LiveSessionViewModel(
     }
 
     private data class CompletedRoundTransition(
-        val roundId: String,
-        val completedItem: QueueItem,
-        val completedVersion: QuestionVersion,
-        val completedIdx: Int,
-        val winners: List<MatchedWinner>,
-        val processedCount: Int,
-        val nextIdx: Int,
-        val nextItem: QueueItem,
-        val nextVersion: QuestionVersion,
-        val wasRunning: Boolean
+        val id: String, val item: QueueItem, val next: QueueItem?,
+        val winners: List<MatchedWinner>, val participants: Int, val mode: RoundMode,
+        val username: String, val index: Int
     )
 
     fun selectQueueIndex(index: Int) {
-        val list = currentQueueItems()
-        if (index !in list.indices) return
-        val item = list[index]
-        val smartArabic = currentProfile().smartArabicMatch
+        if (!canUseSession() || queueEditBlocked()) { _messages.tryEmit("أنهِ الجولة الحالية قبل اختيار سؤال آخر"); return }
+        val item = currentQueueItems().getOrNull(index) ?: return
         synchronized(roundTransitionLock) {
-            val instanceId = item.itemInstanceId.trim()
-            if (
-                item.id == _liveState.value.activeQueueItemId &&
-                instanceId == (_liveState.value.activeQueueItemInstanceId?.trim() ?: "")
-            ) {
-                // Selecting the exact already-active question version must not wipe its winners or counters
-                _liveState.update { it.copy(activeQueueIndex = index) }
-                return
-            }
-            activeRoundGeneration = matchEngine.startRound(
-                itemId = item.id,
-                itemInstanceId = instanceId,
-                rawAnswers = item.answers,
-                smartArabicMatch = smartArabic
-            )
-            _liveState.update {
-                it.copy(
-                    activeQueueItemId = item.id,
-                    activeQueueItemInstanceId = instanceId,
-                    activeQueueIndex = index,
-                    roundStarted = it.roundRunning,
-                    answerVisibility = AnswerVisibilityState.MASKED,
-                    winners = emptyList(),
-                    processedCommentsCount = 0,
-                    commentsPerSecond = 0
-                )
-            }
+            if (_liveState.value.activeQueueItemId == item.id &&
+                _liveState.value.activeQueueItemInstanceId == item.itemInstanceId) return
+            startFreshRoundInternal(item, running = false)
         }
     }
 
+    fun setWinnerLimit(limit: Int) {
+        if (!canUseSession() || queueEditBlocked()) return
+        val safe = limit.coerceIn(1, 200)
+        securePrefs.setWinnerLimit(safe)
+        _liveState.update { it.copy(winnerLimit = safe) }
+    }
+
     fun setWinnerDisplayMode(mode: WinnerDisplayMode) {
+        if (!canUseSession()) return
         securePrefs.setWinnerDisplayMode(mode)
         _liveState.update { it.copy(winnerDisplayMode = mode) }
     }
 
+    fun setAudienceBackground(path: String) {
+        if (!canUseSession()) return
+        runCatching { securePrefs.setAudienceBackground(path) }
+            .onSuccess { _liveState.update { it.copy(audienceBackground = securePrefs.getAudienceBackground()) } }
+            .onFailure { _messages.tryEmit("تعذر حفظ خلفية العرض") }
+    }
+    fun setAudienceDim(value: Float) {
+        if (!canUseSession()) return
+        securePrefs.setAudienceDim(value)
+        _liveState.update { it.copy(audienceDim = value.coerceIn(.5f, .85f)) }
+    }
+
     fun saveStreamBrand(name: String, logoPath: String?) {
+        if (!canUseSession()) return
         val cleanName = ArabicNormalizer.sanitizeDisplayText(name, 36)
-        securePrefs.setStreamBrandName(cleanName)
-        if (logoPath != null) {
-            securePrefs.setStreamLogoPath(logoPath)
-        }
-        _liveState.update { current ->
-            current.copy(
-                streamBrandName = cleanName,
-                streamLogoPath = logoPath ?: current.streamLogoPath
-            )
-        }
-        _messages.tryEmit("تم تحديث واجهة البث")
+        runCatching {
+            if (logoPath != null) securePrefs.setStreamLogoPath(logoPath)
+            securePrefs.setStreamBrandName(cleanName)
+            _liveState.update { current ->
+                current.copy(streamBrandName = cleanName, streamLogoPath = securePrefs.getStreamLogoPath())
+            }
+        }.onSuccess { _messages.tryEmit("تم تحديث واجهة البث") }
+            .onFailure { _messages.tryEmit("تعذّر حفظ صورة البث. حاول اختيار صورة أخرى.") }
+    }
+
+    private fun writeFailed(message: String) {
+        _questionWrite.update { it.copy(busy = false, error = message) }
+    }
+
+    private fun writeSucceeded() {
+        _questionWrite.update { QuestionWrite(completed = it.completed + 1) }
+        if (queueState.value is UiState.Error) reload.update { it + 1 }
+    }
+
+    private fun allowWrite(): Boolean {
+        if (_questionWrite.value.busy) return false
+        if (!canUseSession()) { writeFailed("انتهت الجلسة. سجّل الدخول مجددًا"); return false }
+        if (queueEditBlocked()) { writeFailed("أنهِ الجولة أو أعد ضبطها قبل تعديل الأسئلة"); return false }
+        return true
     }
 
     fun addBulkQueueAnswers(rawInput: String, replaceExisting: Boolean) {
-        val parsed = BulkQueueParser.parseBulkEntries(rawInput, maxItems = 40)
+        if (!allowWrite()) return
+        val parsed = runCatching { BulkQueueParser.parseLiteralLines(rawInput) }.getOrElse {
+            writeFailed(it.message ?: "راجع الإجابات")
+            return
+        }
         if (parsed.isEmpty()) {
-            _messages.tryEmit("اكتب كلمة واحدة على الأقل (افصل بسطر جديد أو فاصلة)")
+            writeFailed("اكتب إجابة واحدة على الأقل؛ كل جولة في سطر مستقل")
             return
         }
         val smart = currentProfile().smartArabicMatch
@@ -1150,23 +1180,25 @@ class LiveSessionViewModel(
                 activeRoundGeneration
             )
         }
+        _questionWrite.update { it.copy(busy = true, error = null) }
         viewModelScope.launch {
             repository.addBulkQueueItems(
                 entries = parsed,
                 replaceExisting = replaceExisting,
                 smartArabic = smart
             ).onSuccess { count ->
+                writeSucceeded()
                 if (replaceExisting) {
                     synchronized(roundTransitionLock) {
                         val currentGenAtSuccess = activeRoundGeneration
                         val currentId = _liveState.value.activeQueueItemId
                         // If snapshot reconciliation already bound a replacement question, do not clear it again;
                         // otherwise clear the pre-replacement round cleanly.
-                        if (currentId == null || currentId == preReplaceItemId &&
+                        if (!queueEditBlocked() && (currentId == null || currentId == preReplaceItemId &&
                             (_liveState.value.activeQueueItemInstanceId?.trim() ?: "") == preReplaceInstanceId &&
-                            currentGenAtSuccess == preReplaceGen
+                            currentGenAtSuccess == preReplaceGen)
                         ) {
-                            activeRoundGeneration = matchEngine.clearRound()
+                            clearEngine()
                             _liveState.update {
                                 it.copy(
                                     activeQueueItemId = null,
@@ -1176,6 +1208,7 @@ class LiveSessionViewModel(
                                     roundRunning = false,
                                     winners = emptyList(),
                                     processedCommentsCount = 0,
+                    uniqueParticipants = 0, roundFinished = false, roundIntegrityError = null,
                                     commentsPerSecond = 0
                                 )
                             }
@@ -1184,25 +1217,28 @@ class LiveSessionViewModel(
                 }
                 _messages.tryEmit("تم توزيع $count إجابة على $count سؤال بنجاح")
             }.onFailure {
-                _messages.tryEmit(it.localizedMessage ?: "تعذّر حفظ الإجابات")
+                writeFailed(cloudMessage(it, "تعذّر حفظ الإجابات"))
             }
         }
     }
 
     fun addQueueAnswer(promptLabel: String, rawAnswersInput: String) {
+        if (!allowWrite()) return
         val list = currentQueueItems()
         if (list.size >= 40) {
-            _messages.tryEmit("وصل الطابور للحد الأقصى (40 سؤالاً)")
+            writeFailed("وصل الطابور للحد الأقصى (40 سؤالاً)")
             return
         }
-        val answers = rawAnswersInput
-            .split(",", "،", "\n", "/")
-            .map { ArabicNormalizer.sanitizeDisplayText(it, 60) }
-            .filter { it.isNotEmpty() }
-            .distinct()
-            .take(10)
+        if (rawAnswersInput.length > 4_000) {
+            writeFailed("النص أطول من الحد المسموح")
+            return
+        }
+        val answers = runCatching { ArabicNormalizer.parseAnswerVariants(rawAnswersInput) }.getOrElse {
+            writeFailed(it.message ?: "راجع صيغ الإجابة")
+            return
+        }
         if (answers.isEmpty()) {
-            _messages.tryEmit("أدخل إجابة واحدة على الأقل (افصل بينها بفاصلة)")
+            writeFailed("أدخل صيغة واحدة على الأقل؛ كل صيغة في سطر مستقل")
             return
         }
         // Pick lowest unused slot within 0..39 to avoid colliding orderIndex after deletions
@@ -1210,6 +1246,7 @@ class LiveSessionViewModel(
         val safeOrder = (0..39).firstOrNull { it !in usedIndices } ?: list.size.coerceIn(0, 39)
         val smart = currentProfile().smartArabicMatch
 
+        _questionWrite.update { it.copy(busy = true, error = null) }
         viewModelScope.launch {
             repository.addQueueItem(
                 orderIndex = safeOrder,
@@ -1217,22 +1254,26 @@ class LiveSessionViewModel(
                 answers = answers,
                 smartArabic = smart
             ).onSuccess {
+                writeSucceeded()
                 _messages.tryEmit("أُضيف السؤال (${list.size + 1} من 40)")
             }.onFailure {
-                _messages.tryEmit(it.localizedMessage ?: "تعذّر حفظ السؤال")
+                writeFailed(cloudMessage(it, "تعذّر حفظ السؤال"))
             }
         }
     }
 
     fun updateQueueAnswer(item: QueueItem, promptLabel: String, rawAnswersInput: String) {
-        val answers = rawAnswersInput
-            .split(",", "،", "\n", "/")
-            .map { ArabicNormalizer.sanitizeDisplayText(it, 60) }
-            .filter { it.isNotEmpty() }
-            .distinct()
-            .take(10)
+        if (!allowWrite()) return
+        if (rawAnswersInput.length > 4_000) {
+            writeFailed("النص أطول من الحد المسموح")
+            return
+        }
+        val answers = runCatching { ArabicNormalizer.parseAnswerVariants(rawAnswersInput) }.getOrElse {
+            writeFailed(it.message ?: "راجع صيغ الإجابة")
+            return
+        }
         if (answers.isEmpty()) {
-            _messages.tryEmit("أدخل إجابة واحدة على الأقل")
+            writeFailed("أدخل إجابة واحدة على الأقل")
             return
         }
         val smart = currentProfile().smartArabicMatch
@@ -1242,6 +1283,7 @@ class LiveSessionViewModel(
             ArabicNormalizer.MAX_PROMPT_LABEL_CODE_POINTS
         ).ifBlank { item.promptLabel }
 
+        _questionWrite.update { it.copy(busy = true, error = null) }
         viewModelScope.launch {
             val outcome = executeVersionedQueueUpdate(
                 targetVersion = capturedVersion,
@@ -1258,19 +1300,16 @@ class LiveSessionViewModel(
             )
             when (outcome) {
                 RevealOutcome.Success -> {
+                    writeSucceeded()
                     synchronized(roundTransitionLock) {
-                        if (capturedVersion.matches(_liveState.value)) {
-                            activeRoundGeneration = matchEngine.startRound(
-                                itemId = capturedVersion.id,
-                                itemInstanceId = capturedVersion.instanceId,
-                                rawAnswers = answers,
-                                smartArabicMatch = smart
-                            )
+                        if (capturedVersion.matches(_liveState.value) && !queueEditBlocked()) {
+                            bindEngine(item.copy(answers = answers, promptLabel = safePrompt), false)
                             _liveState.update {
                                 it.copy(
                                     roundStarted = it.roundRunning,
                                     winners = emptyList(),
                                     processedCommentsCount = 0,
+                    uniqueParticipants = 0, roundFinished = false, roundIntegrityError = null,
                                     commentsPerSecond = 0
                                 )
                             }
@@ -1279,16 +1318,17 @@ class LiveSessionViewModel(
                     _messages.tryEmit("تم تحديث الإجابة بأمان")
                 }
                 RevealOutcome.AbortedStaleVersion -> {
-                    _messages.tryEmit("تغيّرت نسخة السؤال — أُلغي التعديل لحماية السؤال الجديد")
+                    writeFailed("تغيّرت نسخة السؤال — أُلغي التعديل لحماية السؤال الجديد")
                 }
                 is RevealOutcome.Failed -> {
-                    _messages.tryEmit("فشل تحديث الإجابة — تحقّق من الاتصال وأعد المحاولة")
+                    writeFailed("فشل تحديث الإجابة — تحقّق من الاتصال وأعد المحاولة")
                 }
             }
         }
     }
 
     fun moveQueueItem(item: QueueItem, moveUp: Boolean) {
+        if (!canUseSession() || queueEditBlocked()) { _messages.tryEmit("أوقف الجولة وأعد ضبطها قبل تعديل الأسئلة"); return }
         val list = currentQueueItems()
         val idx = list.indexOfFirst { it.id == item.id }
         if (idx == -1) return
@@ -1312,28 +1352,37 @@ class LiveSessionViewModel(
     }
 
     fun deleteQueueItem(item: QueueItem) {
+        if (!canUseSession() || queueEditBlocked()) { _messages.tryEmit("أوقف الجولة وأعد ضبطها قبل تعديل الأسئلة"); return }
         viewModelScope.launch {
             repository.deleteQueueItem(item.id)
                 .onSuccess { _messages.tryEmit("تم حذف الإجابة من الطابور") }
-                .onFailure { _messages.tryEmit(it.localizedMessage ?: "تعذّر الحذف") }
+                .onFailure { _messages.tryEmit("تعذّر الحذف") }
         }
     }
 
     fun deleteRoundHistory(roundId: String) {
+        if (!canUseSession() || controlsLocked()) return
         viewModelScope.launch {
             repository.deleteRound(roundId)
-                .onFailure { _messages.tryEmit(it.localizedMessage ?: "تعذّر حذف الجولة") }
+                .onFailure { _messages.tryEmit("تعذّر حذف الجولة") }
         }
     }
 
     fun updateToggleSetting(key: String, value: Boolean) {
+        if (!canUseSession() || controlsLocked()) return
+        if (key in setOf("smartArabicMatch", "equivalentDigits", "equivalentCommas") &&
+            _liveState.value.let { it.roundStarted && !it.roundFinished }) {
+            _messages.tryEmit("أنهِ الجولة قبل تغيير قواعد المطابقة حفاظًا على العدالة")
+            return
+        }
         viewModelScope.launch {
             repository.updateProfileSettings(mapOf(key to value))
-                .onFailure { _messages.tryEmit(it.localizedMessage ?: "تعذّر حفظ الإعداد") }
+                .onFailure { _messages.tryEmit("تعذّر حفظ الإعداد") }
         }
     }
 
     fun setScreenPrivacyEnabled(enabled: Boolean) {
+        if (!canUseSession()) return
         securePrefs.setScreenPrivacyEnabled(enabled)
         _liveState.update { it.copy(screenPrivacyEnabled = enabled) }
         _messages.tryEmit(
@@ -1348,6 +1397,7 @@ class LiveSessionViewModel(
         developerTiktokUrl: String,
         bridgeApiKey: String
     ) {
+        if (!canUseSession() || controlsLocked()) return
         val cleanUser = ArabicNormalizer.sanitizeTikTokUsername(tiktokUsername)
         val cleanWss = wssBridgeUrl.trim()
         val normalizedDev = developerTiktokUrl.trim().trimEnd('/')
@@ -1361,12 +1411,9 @@ class LiveSessionViewModel(
             _messages.tryEmit("طول قائمة روابط الخوادم يتجاوز الحد المسموح (240 حرفاً) — اختصر القائمة دون حذف أي جزء تلقائياً")
             return
         }
-        if (cleanWss.isNotEmpty()) {
-            val tokens = cleanWss.split(",", ";", "\n", " ").map { it.trim() }.filter { it.isNotEmpty() }
-            if (tokens.any { !ArabicNormalizer.isValidWssUrl(it) }) {
-                _messages.tryEmit("يجب أن تبدأ جميع روابط الخوادم بـ wss:// أو اترك الحقل فارغاً للتلقائي")
-                return
-            }
+        if (!ArabicNormalizer.isValidWssUrl(cleanWss)) {
+            _messages.tryEmit("أدخل من وسيط واحد إلى أربعة وسطاء WSS آمنين، يفصل بينهم سطر أو فاصلة")
+            return
         }
         if (cleanDevUrl.length > 200) {
             _messages.tryEmit("رابط صفحة تيك توك طويل جداً (الحد الأقصى 200 حرف)")
@@ -1377,7 +1424,11 @@ class LiveSessionViewModel(
             return
         }
 
-        securePrefs.saveBridgeApiKey(bridgeApiKey.trim())
+        val endpoint = TikTokRelayPool.keyEndpoint(cleanWss).orEmpty()
+        if (securePrefs.saveBridgeApiKey(bridgeApiKey, endpoint).isFailure) {
+            _messages.tryEmit("\u062a\u0639\u0630\u0631 \u062d\u0641\u0638 \u0645\u0641\u062a\u0627\u062d \u0627\u0644\u0648\u0633\u064a\u0637. \u062a\u062d\u0642\u0642 \u0645\u0646 \u0627\u0644\u0645\u0641\u062a\u0627\u062d \u0648\u0627\u0644\u0631\u0627\u0628\u0637.")
+            return
+        }
         _liveState.update {
             it.copy(
                 connectedUsername = cleanUser,
@@ -1395,60 +1446,60 @@ class LiveSessionViewModel(
             ).onSuccess {
                 _messages.tryEmit("تم حفظ الإعدادات بنجاح")
             }.onFailure {
-                _messages.tryEmit(it.localizedMessage ?: "تعذّر حفظ الإعدادات")
+                _messages.tryEmit("تعذّر حفظ الإعدادات")
             }
         }
     }
 
-    fun loadBridgeApiKey(): String = securePrefs.getBridgeApiKey()
+    fun loadBridgeApiKey(): String = if (canUseSession()) securePrefs.getBridgeApiKey() else ""
 
-    fun deleteAllUserDataAndSignOut(onReadyToSignOut: () -> Unit) {
-        if (_liveState.value.isDeletingAccountData) return
-        userRequestedDisconnect = true
-        _liveState.update { it.copy(isDeletingAccountData = true) }
+    fun deleteAllUserDataAndSignOut(reauthenticate: suspend (FirebaseUser) -> Unit) {
+        if (_liveState.value.isDeletingAccountData || !repository.isSessionActive()) return
+        val user = FirebaseAuth.getInstance().currentUser?.takeIf { it.uid == userId } ?: return
+        deletingOrDeleted = true
+        _liveState.update { it.copy(isDeletingAccountData = true, roundRunning = false, connectionStatus = LiveConnectionStatus.DISCONNECTED, commentsPerSecond = 0) }
         liveGateway.disconnect()
+        appContext?.let { com.example.background.LiveConnectionService.stop(it) }
+        // Quiesce all pending session work. If deletion fails, retry or sign out and re-enter.
+        viewModelScope.coroutineContext.cancelChildren()
         viewModelScope.launch {
-            repository.deleteAllUserData()
-                .onSuccess {
-                    teardownBeforeSignOut()
-                    onReadyToSignOut()
-                }
-                .onFailure {
-                    _liveState.update { state -> state.copy(isDeletingAccountData = false) }
-                    _messages.tryEmit("تعذّر حذف البيانات السحابية — تحقّق من الاتصال وأعد المحاولة")
-                }
+            try {
+                reauthenticate(user)
+                check(repository.isSessionActive())
+                com.example.auth.AccountVerificationApi.call("deleteAccountProofs", org.json.JSONObject())
+                repository.deleteAllUserData().getOrThrow()
+                check(repository.isSessionActive())
+                securePrefs.clearAll()
+                check(repository.isSessionActive())
+                user.delete().await()
+                teardownBeforeSignOut()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                _messages.tryEmit("\u062a\u0639\u0630\u0631 \u0625\u0643\u0645\u0627\u0644 \u062d\u0630\u0641 \u0627\u0644\u062d\u0633\u0627\u0628. \u0623\u0639\u062f \u0627\u0644\u0645\u062d\u0627\u0648\u0644\u0629 \u0623\u0648 \u0633\u062c\u0651\u0644 \u0627\u0644\u062e\u0631\u0648\u062c.")
+            } finally {
+                _liveState.update { it.copy(isDeletingAccountData = false) }
+            }
         }
     }
 
     fun teardownBeforeSignOut() {
+        appContext?.let { com.example.background.LiveConnectionService.stop(it) }
+        repository.closeSession()
         userRequestedDisconnect = true
-        liveGateway.disconnect()
+        viewModelScope.cancel()
+        liveGateway.release()
+        liveGateway.setCompetitionSink(null)
+        wake.cancel()
         synchronized(roundTransitionLock) {
-            activeRoundGeneration = matchEngine.clearRound()
-            _liveState.update {
-                it.copy(
-                    activeQueueItemId = null,
-                    activeQueueItemInstanceId = null,
-                    roundRunning = false,
-                    roundStarted = false,
-                    winners = emptyList(),
-                    processedCommentsCount = 0,
-                    commentsPerSecond = 0
-                )
-            }
+            clearEngine()
+            _liveState.value = LiveBoardState()
         }
-        securePrefs.clearAll()
-        commentChannel.close()
     }
 
     override fun onCleared() {
+        teardownBeforeSignOut()
         super.onCleared()
-        userRequestedDisconnect = true
-        synchronized(roundTransitionLock) {
-            activeRoundGeneration = matchEngine.clearRound()
-        }
-        commentChannel.close()
-        liveGateway.release()
     }
 
     private suspend fun <T> kotlinx.coroutines.flow.FlowCollector<UiState<T>>.handleStreamError(
@@ -1459,7 +1510,7 @@ class LiveSessionViewModel(
             .filterIsInstance<FirebaseFirestoreException>()
             .firstOrNull()
         if (firestoreError == null && error is CancellationException) throw error
-        val msg = firestoreError?.localizedMessage ?: error.localizedMessage ?: fallbackMessage
+        val msg = cloudMessage(error, fallbackMessage)
         emit(UiState.Error(msg))
     }
 }

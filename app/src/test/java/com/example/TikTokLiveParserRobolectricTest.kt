@@ -85,4 +85,29 @@ class TikTokLiveParserRobolectricTest {
         assertEquals("zaid_iq", parsed[0].uniqueUsername)
         assertEquals("بغداد", parsed[0].text)
     }
+    @Test
+    fun detailedFramesReportLossAndPreserveProviderIdentityAndOrdering() {
+        var seq = 0L
+        val body = """{"messages":[{"event":"chat","user":{"userId":"stable","uniqueId":"name1"},"msgId":"event-1","content":"answer"},{"event":"chat","user":{"userId":"stable","uniqueId":"name2"},"msgId":"event-2","content":"answer"}]}"""
+        val frame = TikTokLiveCommentParser.parseFrameDetailed(body, { ++seq }, 100L, 200L)
+        assertEquals(2, frame.observed)
+        assertEquals(listOf("stable","stable"), frame.comments.map { it.userId })
+        assertEquals(listOf("event-1","event-2"), frame.comments.map { it.providerEventId })
+        assertEquals(listOf(1L,2L), frame.comments.map { it.sequenceNumber })
+        assertEquals(listOf(100L,100L), frame.comments.map { it.arrivedNano })
+        val huge = """{"messages":[""" + List(129) { "{}" }.joinToString(",") + "]}"
+        val rejected = TikTokLiveCommentParser.parseFrameDetailed(huge, { ++seq }, 101L, 201L)
+        assertEquals(129, rejected.dropped)
+        assertEquals(0, rejected.comments.size)
+        assertEquals(true, TikTokLiveCommentParser.parseFrameDetailed("{", { ++seq }, 102L, 202L).unknownLoss)
+    }
+
+    @org.junit.Test fun acceptsFullAnswerLengthWithoutTruncation() {
+        val message = "كلمة".repeat(45)
+        val json = org.json.JSONObject().put("event", "chat").put("data",
+            org.json.JSONObject().put("comment", message).put("user",
+                org.json.JSONObject().put("id", "123").put("uniqueId", "participant")))
+        val comments = com.example.data.live.TikTokLiveCommentParser.parseFrame(json.toString(), { 1L })
+        org.junit.Assert.assertEquals(message, comments.single().text)
+    }
 }

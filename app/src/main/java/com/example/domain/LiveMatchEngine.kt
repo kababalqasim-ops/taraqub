@@ -12,7 +12,12 @@ data class MatchSnapshot(
     val itemInstanceId: String? = null,
     val hasActiveTargets: Boolean,
     val winners: List<MatchedWinner>,
-    val processedCommentsCount: Int
+    val processedCommentsCount: Int,
+    val uniqueParticipants: Int = 0,
+    val duplicateComments: Int = 0,
+    val lateComments: Int = 0,
+    val correctComments: Int = 0,
+    val integrityLost: Boolean = false
 )
 
 /**
@@ -53,8 +58,21 @@ class LiveMatchEngine(
     private var activeNormalizedTargets: List<Pair<String, String>> = emptyList()
     private val exactTargetMap = HashMap<String, String>(16)
     private var smartArabic: Boolean = true
+    private var wholeMessageOnly = false
+    private var equivalentDigits = true
+    private var equivalentCommas = false
+    private var roundWinnerLimit = maxWinnersPerRound
 
     private val seenUsers = HashSet<String>(512)
+    private val participants = HashSet<String>(512)
+    private val eventIds = HashSet<String>(512)
+    private val stableAliases = HashMap<String, String>(512)
+    private val handleAliases = HashMap<String, String>(512)
+    private val handleOwners = HashMap<String, String>(512)
+    private var duplicateComments = 0
+    private var lateComments = 0
+    private var correctComments = 0
+    private var integrityLost = false
     private val winners = ArrayList<MatchedWinner>(64)
     private var totalCommentsProcessed: Int = 0
 
@@ -88,7 +106,11 @@ class LiveMatchEngine(
         itemInstanceId: String?,
         rawAnswers: List<String>,
         smartArabicMatch: Boolean,
-        startNano: Long = System.nanoTime()
+        startNano: Long = System.nanoTime(),
+        wholeMessageOnly: Boolean = false,
+        winnerLimit: Int = maxWinnersPerRound,
+        equivalentDigits: Boolean = smartArabicMatch,
+        equivalentCommas: Boolean = smartArabicMatch
     ): Long = synchronized(lock) {
         roundGeneration++
         activeItemId = itemId
@@ -96,10 +118,14 @@ class LiveMatchEngine(
         roundStartNano = startNano
         firstWinnerNano = null
         smartArabic = smartArabicMatch
+        this.wholeMessageOnly = wholeMessageOnly
+        this.equivalentDigits = equivalentDigits
+        this.equivalentCommas = equivalentCommas
+        roundWinnerLimit = winnerLimit.coerceIn(1, maxWinnersPerRound)
         activeRawAnswers = rawAnswers.map { it.trim() }.filter { it.isNotEmpty() }.take(10)
         exactTargetMap.clear()
         activeNormalizedTargets = activeRawAnswers.mapNotNull { raw ->
-            val norm = ArabicNormalizer.normalize(raw, smartArabic)
+            val norm = if (wholeMessageOnly) ArabicNormalizer.answerKey(raw, smartArabic, equivalentDigits, equivalentCommas) else ArabicNormalizer.normalize(raw, smartArabic)
             if (norm.isEmpty()) {
                 null
             } else {
@@ -108,6 +134,12 @@ class LiveMatchEngine(
             }
         }
         seenUsers.clear()
+        participants.clear()
+        eventIds.clear(); stableAliases.clear(); handleAliases.clear(); handleOwners.clear()
+        duplicateComments = 0
+        lateComments = 0
+        correctComments = 0
+        integrityLost = false
         winners.clear()
         totalCommentsProcessed = 0
         roundGeneration
@@ -121,6 +153,12 @@ class LiveMatchEngine(
         activeNormalizedTargets = emptyList()
         exactTargetMap.clear()
         seenUsers.clear()
+        participants.clear()
+        eventIds.clear(); stableAliases.clear(); handleAliases.clear(); handleOwners.clear()
+        duplicateComments = 0
+        lateComments = 0
+        correctComments = 0
+        integrityLost = false
         winners.clear()
         firstWinnerNano = null
         totalCommentsProcessed = 0
@@ -162,6 +200,8 @@ class LiveMatchEngine(
         totalCommentsProcessed
     }
 
+    fun isIntegrityLost(): Boolean = synchronized(lock) { integrityLost }
+
     fun getSnapshot(): MatchSnapshot = synchronized(lock) {
         MatchSnapshot(
             generation = roundGeneration,
@@ -169,7 +209,9 @@ class LiveMatchEngine(
             itemInstanceId = activeItemInstanceId,
             hasActiveTargets = activeNormalizedTargets.isNotEmpty(),
             winners = winners.toList(),
-            processedCommentsCount = totalCommentsProcessed
+            processedCommentsCount = totalCommentsProcessed,
+            uniqueParticipants = participants.size, duplicateComments = duplicateComments,
+            lateComments = lateComments, correctComments = correctComments, integrityLost = integrityLost
         )
     }
 
@@ -196,31 +238,25 @@ class LiveMatchEngine(
             )
         }
 
+        fun noWinner(): ProcessCommentResult = ProcessCommentResult(roundGeneration, activeItemId, activeItemInstanceId,
+            null, null, totalCommentsProcessed)
         totalCommentsProcessed++
-        if (winners.size >= maxWinnersPerRound) {
-            return ProcessCommentResult(
-                generation = roundGeneration,
-                itemId = activeItemId,
-                itemInstanceId = activeItemInstanceId,
-                matchedWinner = null,
-                winnersSnapshot = null,
-                processedCommentsCount = totalCommentsProcessed
-            )
+        if (comment.arrivedNano < roundStartNano) { lateComments++; return noWinner() }
+        val eventId = comment.providerEventId
+        if (!eventId.isNullOrBlank()) {
+            if (eventId in eventIds) { duplicateComments++; return noWinner() }
+            if (eventIds.size >= maxTrackedUsers) { integrityLost = true; return noWinner() }
+            eventIds.add(eventId)
         }
-
-        val userKey = comment.uniqueUsername.ifBlank { comment.userId }.lowercase()
-        if (userKey.isBlank() || seenUsers.contains(userKey)) {
-            return ProcessCommentResult(
-                generation = roundGeneration,
-                itemId = activeItemId,
-                itemInstanceId = activeItemInstanceId,
-                matchedWinner = null,
-                winnersSnapshot = null,
-                processedCommentsCount = totalCommentsProcessed
-            )
+        val userKey = resolveIdentity(comment) ?: return noWinner()
+        if (userKey !in participants) {
+            if (participants.size >= maxTrackedUsers) { integrityLost = true; return noWinner() }
+            participants.add(userKey)
         }
+        // Only one rank per original identity; evaluate other commenters even after winner cap.
+        if (userKey in seenUsers) { duplicateComments++; return noWinner() }
 
-        val normalizedComment = ArabicNormalizer.normalize(comment.text, smartArabic)
+        val normalizedComment = if (wholeMessageOnly) ArabicNormalizer.answerKey(comment.text, smartArabic, equivalentDigits, equivalentCommas) else ArabicNormalizer.normalize(comment.text, smartArabic)
         if (normalizedComment.isEmpty()) {
             return ProcessCommentResult(
                 generation = roundGeneration,
@@ -236,7 +272,7 @@ class LiveMatchEngine(
         var matchedRaw: String? = exactTargetMap[normalizedComment]
 
         // Zero-allocation word-boundary scan fallback for answers inside short sentences
-        if (matchedRaw == null) {
+        if (matchedRaw == null && !wholeMessageOnly) {
             for (i in activeNormalizedTargets.indices) {
                 val (raw, targetNorm) = activeNormalizedTargets[i]
                 if (containsWholePhrase(normalizedComment, targetNorm)) {
@@ -257,11 +293,11 @@ class LiveMatchEngine(
             )
         }
 
-        if (seenUsers.size < maxTrackedUsers) {
-            seenUsers.add(userKey)
-        }
+        correctComments++
+        seenUsers.add(userKey)
+        if (winners.size >= roundWinnerLimit) return noWinner()
         val firstNano = firstWinnerNano ?: comment.arrivedNano.also { firstWinnerNano = it }
-        val deltaFromStartMs = ((comment.arrivedNano - roundStartNano).coerceAtLeast(0L)) / 1_000_000L
+        val deltaFromStartMs = (comment.arrivedNano - roundStartNano) / 1_000_000L
         val deltaFromFirstMs = ((comment.arrivedNano - firstNano).coerceAtLeast(0L)) / 1_000_000L
 
         val safeDisplay = ArabicNormalizer.sanitizeDisplayText(
@@ -298,6 +334,35 @@ class LiveMatchEngine(
             winnersSnapshot = winners.toList(),
             processedCommentsCount = totalCommentsProcessed
         )
+    }
+
+    // A relay may sometimes omit a stable ID. Link that handle to its already observed
+    // identity. If two distinct stable IDs claim the same handle (or a late alias would
+    // merge separate participants), invalidate rather than guessing at fairness.
+    private fun resolveIdentity(comment: LiveComment): String? {
+        val handle = comment.uniqueUsername.trim().lowercase()
+        val stable = comment.userId.takeIf { it.isNotBlank() && !it.startsWith("handle:") }
+        if (handle.isBlank() && stable == null) return null
+        val byHandle = handleAliases[handle]
+        val byStable = stable?.let(stableAliases::get)
+        val owner = handleOwners[handle]
+        if ((stable != null && owner != null && stable != owner) ||
+            (byStable != null && byHandle != null && byStable != byHandle)) {
+            integrityLost = true
+            return null
+        }
+        val key = byStable ?: byHandle ?: stable?.let { "id:$it" } ?: "handle:$handle"
+        if ((stable != null && byStable == null && stableAliases.size >= maxTrackedUsers) ||
+            (handle.isNotBlank() && byHandle == null && handleAliases.size >= maxTrackedUsers)) {
+            integrityLost = true
+            return null
+        }
+        if (stable != null) stableAliases[stable] = key
+        if (handle.isNotBlank()) {
+            handleAliases[handle] = key
+            if (stable != null) handleOwners[handle] = stable
+        }
+        return key
     }
 
     private fun containsWholePhrase(haystack: String, needle: String): Boolean {

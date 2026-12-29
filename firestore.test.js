@@ -469,9 +469,9 @@ test("R-05: All answers and normalizedAnswers elements (0..9) and equal list len
     )
   );
 
-  // Oversized string (>60) at index 9 rejected
+  // Oversized string (>240) at index 9 rejected
   const oversizedAnswers = [...tenAnswers];
-  oversizedAnswers[9] = "أ".repeat(61);
+  oversizedAnswers[9] = "أ".repeat(241);
   await assertFails(
     aliceDb.doc(`users/${ALICE_UID}/answer_queue/slot_2`).set(
       makeValidQueueItem(ALICE_UID, 2, created, {
@@ -655,25 +655,25 @@ test("Phase 2A.1: RE2 Unicode code-point bounds, emoji/ZWJ, diacritics, combinin
   const aliceDb = testEnv.authenticatedContext(ALICE_UID, ALICE_AUTH).firestore();
   const family = "👨‍👩‍👧‍👦"; // 7 Unicode code points
 
-  // answers (1..60 code points, trimmed, no \r/\n)
+  // answers (1..240 code points, trimmed, no \r/\n)
   await assertSucceeds(
     aliceDb.doc(`users/${ALICE_UID}/answer_queue/slot_10`).set(
-      makeValidQueueItem(ALICE_UID, 10, created, { answers: ["ب".repeat(60)], normalizedAnswers: ["ب".repeat(120)] })
+      makeValidQueueItem(ALICE_UID, 10, created, { answers: ["ب".repeat(240)], normalizedAnswers: ["ب".repeat(240)] })
     )
   );
   await assertSucceeds(
     aliceDb.doc(`users/${ALICE_UID}/answer_queue/slot_11`).set(
-      makeValidQueueItem(ALICE_UID, 11, created, { answers: ["بَ".repeat(30)], normalizedAnswers: ["e\u0301".repeat(60)] })
+      makeValidQueueItem(ALICE_UID, 11, created, { answers: ["بَ".repeat(120)], normalizedAnswers: ["e\u0301".repeat(120)] })
     )
   );
   await assertSucceeds(
     aliceDb.doc(`users/${ALICE_UID}/answer_queue/slot_12`).set(
-      makeValidQueueItem(ALICE_UID, 12, created, { answers: ["🔥".repeat(60)], normalizedAnswers: ["🎯".repeat(120)] })
+      makeValidQueueItem(ALICE_UID, 12, created, { answers: ["🔥".repeat(240)], normalizedAnswers: ["🎯".repeat(240)] })
     )
   );
   await assertSucceeds(
     aliceDb.doc(`users/${ALICE_UID}/answer_queue/slot_13`).set(
-      makeValidQueueItem(ALICE_UID, 13, created, { answers: [family.repeat(8)], normalizedAnswers: [family.repeat(17)] }) // 56 / 119 cp
+      makeValidQueueItem(ALICE_UID, 13, created, { answers: [family.repeat(34)], normalizedAnswers: [family.repeat(34)] }) // 238 / 238 cp
     )
   );
   await assertSucceeds(
@@ -682,9 +682,9 @@ test("Phase 2A.1: RE2 Unicode code-point bounds, emoji/ZWJ, diacritics, combinin
     )
   );
   for (const [idx, badAns] of [
-    [15, "ب".repeat(61)],
-    [16, "🔥".repeat(61)],
-    [17, family.repeat(9)], // 63 cp > 60
+    [15, "ب".repeat(241)],
+    [16, "🔥".repeat(241)],
+    [17, family.repeat(35)], // 245 cp > 240
     [18, "أ\nب"],
     [19, "أ\rب"],
     [20, "   "],
@@ -700,8 +700,8 @@ test("Phase 2A.1: RE2 Unicode code-point bounds, emoji/ZWJ, diacritics, combinin
   }
   // normalizedAnswers max+1 and newline rejected
   for (const [idx, badNorm] of [
-    [24, "ن".repeat(121)],
-    [25, "🎯".repeat(121)],
+    [24, "ن".repeat(241)],
+    [25, "🎯".repeat(241)],
     [26, "ن\nن"],
     [27, "   "],
   ]) {
@@ -744,5 +744,70 @@ test("Phase 2A.1: RE2 Unicode code-point bounds, emoji/ZWJ, diacritics, combinin
         makeValidRound(ALICE_UID, created, { topWinners: [winner] })
       )
     );
+  }
+});
+
+
+test("SEC-01: unverified owners cannot read profile, queue or rounds", async () => {
+  const owner = testEnv.authenticatedContext(ALICE_UID, ALICE_AUTH).firestore();
+  const unverified = testEnv.authenticatedContext(ALICE_UID, { email: ALICE_AUTH.email, email_verified: false }).firestore();
+  await assertSucceeds(owner.doc(`users/${ALICE_UID}`).get());
+  await assertFails(unverified.doc(`users/${ALICE_UID}`).get());
+  await assertFails(unverified.collection(`users/${ALICE_UID}/answer_queue`).get());
+  await assertFails(unverified.collection(`users/${ALICE_UID}/rounds`).get());
+});
+
+test("TikTok identity requires server claim and isolates queue/optional email", async () => {
+  const uid = "tt_" + "a".repeat(64);
+  const profile = makeValidProfile(uid, "", new Date(Date.now()-10000));
+  delete profile.email;
+  const trusted = testEnv.authenticatedContext(uid, { taraqub_tiktok:true }).firestore();
+  const untrusted = testEnv.authenticatedContext(uid, {}).firestore();
+  await assertFails(untrusted.doc("users/"+uid).set(profile));
+  await assertSucceeds(trusted.doc("users/"+uid).set(profile));
+  const item = makeValidQueueItem(uid,0,new Date(Date.now()-1000),
+    {answers:["؟","123","بغداد","كلمة طويلة"], normalizedAnswers:["؟","123","بغداد","كلمة طويلة"]});
+  await assertSucceeds(trusted.doc("users/"+uid+"/answer_queue/slot_0").set(item));
+  await assertFails(untrusted.doc("users/"+uid+"/answer_queue/slot_0").get());
+  await assertFails(testEnv.authenticatedContext(BOB_UID,BOB_AUTH).firestore().doc("users/"+uid+"/answer_queue/slot_0").get());
+  await assertFails(trusted.doc("users/"+uid).update({email:"forged@gmail.com",updatedAt:new Date()}));
+});
+
+test("Owner can read missing proof but cannot forge it; other users cannot read it", async () => {
+  const db = testEnv.authenticatedContext(ALICE_UID, ALICE_AUTH).firestore();
+  const other = testEnv.authenticatedContext(BOB_UID, BOB_AUTH).firestore();
+  const proof = db.doc("broadcast_ownership/" + ALICE_UID);
+  await assertSucceeds(proof.get());
+  await assertFails(proof.set({uid:ALICE_UID,handle:"live",method:"bio",expiresAt:new Date(Date.now()+60000)}));
+  await assertFails(other.doc("broadcast_ownership/" + ALICE_UID).get());
+});
+
+test("Verified owner can save punctuation-only answers and independent comma setting", async () => {
+  const db = testEnv.authenticatedContext(ALICE_UID, ALICE_AUTH).firestore();
+  const created = new Date(Date.now()-1000);
+  const user = db.doc("users/" + ALICE_UID);
+  await assertSucceeds(user.set(makeValidProfile(ALICE_UID, ALICE_AUTH.email, created)));
+  await assertSucceeds(user.update({equivalentCommas:true,updatedAt:new Date()}));
+  await assertSucceeds(user.collection("answer_queue").doc("slot_0").set(
+    makeValidQueueItem(ALICE_UID, 0, created, {answers:[",","\u060c","?"],normalizedAnswers:[",",",","?"]})));
+});
+
+test("Each answer permits 20 words and rejects 21 words on create and update", async () => {
+  const db = testEnv.authenticatedContext(ALICE_UID, ALICE_AUTH).firestore();
+  const created = new Date(Date.now() - 1000);
+  const slot = db.doc(`users/${ALICE_UID}/answer_queue/slot_0`);
+  const words20 = Array(20).fill("word").join(" ");
+  const words21 = Array(21).fill("word").join(" ");
+  const unicode21 = Array(21).fill("word").join("\u00a0");
+  await assertSucceeds(slot.set(makeValidQueueItem(ALICE_UID, 0, created, {
+    answers: [words20, "،", "😀"], normalizedAnswers: [words20, ",", "😀"],
+  })));
+  for (const [answers, normalizedAnswers] of [
+    [[words21], ["ok"]], [["ok"], [words21]], [[unicode21], ["ok"]],
+    [["a\u0000b"], ["ok"]], [["a\tb"], ["ok"]], [["a\u2028b"], ["ok"]],
+  ]) {
+    await assertFails(db.doc(`users/${ALICE_UID}/answer_queue/slot_1`).set(
+      makeValidQueueItem(ALICE_UID, 1, created, {answers, normalizedAnswers})));
+    await assertFails(slot.update({answers, normalizedAnswers, updatedAt: created}));
   }
 });

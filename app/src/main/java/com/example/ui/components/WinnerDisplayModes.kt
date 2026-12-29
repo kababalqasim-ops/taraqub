@@ -1,5 +1,12 @@
 package com.example.ui.components
 
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.Canvas
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
@@ -10,6 +17,8 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -33,6 +42,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
@@ -73,7 +83,7 @@ import com.example.ui.theme.SurfaceSand
 import com.example.ui.theme.UmberSecondary
 
 /**
- * Compact 4-option winner layout switcher: Pyramid, Numbered Sequence, Champion Spotlight, Broadcast Grid.
+ * Responsive selection of seven layout modes with visual previews.
  */
 @Composable
 fun WinnerModeSwitcher(
@@ -81,67 +91,59 @@ fun WinnerModeSwitcher(
     onSelectMode: (WinnerDisplayMode) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    Surface(
-        modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(16.dp),
-        color = SurfaceIvory,
-        border = BorderStroke(1.dp, SandBorder)
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(4.dp),
-            horizontalArrangement = Arrangement.spacedBy(4.dp)
-        ) {
-            WinnerDisplayMode.entries.forEach { mode ->
-                val selected = mode == selectedMode
-                val bg by animateColorAsState(
-                    targetValue = if (selected) PalmEmerald else Color.Transparent,
-                    animationSpec = tween(200),
-                    label = "mode_bg_${mode.name}"
-                )
-                val fg by animateColorAsState(
-                    targetValue = if (selected) OnEmerald else UmberSecondary,
-                    animationSpec = tween(180),
-                    label = "mode_fg_${mode.name}"
-                )
-                val icon: ImageVector = when (mode) {
-                    WinnerDisplayMode.PYRAMID -> Icons.Filled.Leaderboard
-                    WinnerDisplayMode.SEQUENCE -> Icons.Filled.FormatListNumbered
-                    WinnerDisplayMode.CHAMPION -> Icons.Filled.Star
-                    WinnerDisplayMode.GRID -> Icons.Filled.GridView
-                }
-
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(48.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(bg)
-                        .clickable { onSelectMode(mode) }
-                        .testTag("winner_mode_${mode.name.lowercase()}"),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        Icon(
-                            imageVector = icon,
-                            contentDescription = mode.label,
-                            tint = fg,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Text(
-                            text = mode.label,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = fg,
-                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                            maxLines = 1,
-                            softWrap = false
-                        )
+    val palette = MaterialTheme.colorScheme
+    BoxWithConstraints(modifier.fillMaxWidth()) {
+        val columns = if (maxWidth >= 540.dp) 3 else 2
+        Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            WinnerDisplayMode.entries.chunked(columns).forEach { modes ->
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    modes.forEach { mode ->
+                        val selected = mode == selectedMode
+                        val fill by animateColorAsState(if (selected) palette.primaryContainer else palette.surface, tween(180), label = "layout_fill")
+                        val ink by animateColorAsState(if (selected) palette.onPrimaryContainer else palette.onSurface, tween(180), label = "layout_ink")
+                        Column(Modifier.weight(1f).clip(RoundedCornerShape(4.dp)).background(fill)
+                            .border(1.dp, if (selected) palette.primary else palette.outlineVariant, RoundedCornerShape(4.dp))
+                            .selectable(selected, onClick = { onSelectMode(mode) }, role = Role.RadioButton)
+                            .padding(horizontal = 10.dp, vertical = 10.dp).testTag("winner_mode_${mode.name.lowercase()}"),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            WinnerLayoutDiagram(mode, Modifier.fillMaxWidth().height(48.dp), ink, selected)
+                            Text(mode.label, color = ink, style = MaterialTheme.typography.labelLarge, maxLines = 2, textAlign = TextAlign.Center)
+                        }
                     }
+                    repeat(columns - modes.size) { Spacer(Modifier.weight(1f)) }
                 }
+            }
+        }
+    }
+}
+
+/** A schematic of the actual relative placement of winner positions. */
+@Composable
+private fun WinnerLayoutDiagram(mode: WinnerDisplayMode, modifier: Modifier, ink: Color, selected: Boolean) {
+    val accent = if (selected) BrandCopper else ink
+    Canvas(modifier) {
+        val w = size.width
+        val h = size.height
+        // Rectangles are diagram slots, not player cards in the audience screen.
+        fun tile(x: Float, y: Float, width: Float, height: Float, first: Boolean = false) {
+            drawRect(if (first) accent else ink.copy(alpha = .15f), Offset(w * x, h * y), Size(w * width, h * height))
+            if (!first) drawRect(ink.copy(alpha = .45f), Offset(w * x, h * y), Size(w * width, h * height), style = Stroke(1.dp.toPx()))
+        }
+        when (mode) {
+            WinnerDisplayMode.PYRAMID -> { tile(.36f,.04f,.28f,.42f,true); tile(.10f,.59f,.38f,.36f); tile(.52f,.59f,.38f,.36f) }
+            WinnerDisplayMode.CHAMPION -> { tile(.13f,.04f,.74f,.58f,true); tile(.18f,.73f,.64f,.10f); tile(.18f,.88f,.64f,.09f) }
+            WinnerDisplayMode.SEQUENCE -> { repeat(4) { i -> tile(.13f,.04f+i*.24f,.74f,.17f,i==0) } }
+            WinnerDisplayMode.STRIP -> { repeat(2) { row -> repeat(2) { col -> tile(.08f+col*.44f,.08f+row*.46f,.40f,.35f,row==0&&col==0) } } }
+            WinnerDisplayMode.GRID -> { repeat(2) { row -> repeat(3) { col -> tile(.07f+col*.30f,.05f+row*.48f,.26f,.40f,row==0&&col==0) } } }
+            WinnerDisplayMode.AUTO_SIZE -> {
+                tile(.03f,.22f,.26f,.54f,true); tile(.52f,.08f,.19f,.32f); tile(.75f,.08f,.19f,.32f); tile(.52f,.56f,.19f,.32f); tile(.75f,.56f,.19f,.32f)
+                drawLine(ink, Offset(w*.34f,h*.50f),Offset(w*.46f,h*.50f),1.5.dp.toPx())
+            }
+            WinnerDisplayMode.AUTO_ROUND -> {
+                tile(.07f,.07f,.37f,.36f,true); tile(.07f,.56f,.17f,.32f); tile(.27f,.56f,.17f,.32f)
+                repeat(3){i->tile(.59f,.09f+i*.30f,.34f,.20f,i==0)}
+                drawLine(ink,Offset(w*.47f,h*.50f),Offset(w*.55f,h*.50f),1.5.dp.toPx())
             }
         }
     }
@@ -166,7 +168,7 @@ fun WinnersShowcase(
                 showAvatars = showAvatars,
                 answerRevealed = false
             )
-            WinnerDisplayMode.SEQUENCE -> NumberedSequenceWinners(
+            WinnerDisplayMode.SEQUENCE, WinnerDisplayMode.STRIP, WinnerDisplayMode.AUTO_SIZE, WinnerDisplayMode.AUTO_ROUND -> NumberedSequenceWinners(
                 winners = winners,
                 showAvatars = showAvatars
             )

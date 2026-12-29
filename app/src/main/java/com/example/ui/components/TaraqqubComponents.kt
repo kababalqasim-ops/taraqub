@@ -961,8 +961,8 @@ fun TaraqqubTactileButton(
     lipColor: Color? = null,
     borderColor: Color = Color.Transparent,
     height: Dp = 52.dp,
-    lipHeight: Dp = 3.dp,
-    cornerRadius: Dp = 14.dp,
+    lipHeight: Dp = 0.dp,
+    cornerRadius: Dp = 4.dp,
     contentPadding: PaddingValues = PaddingValues(horizontal = 12.dp),
     fillMaxWidth: Boolean = true
 ) {
@@ -970,7 +970,7 @@ fun TaraqqubTactileButton(
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
     val pressOffset by animateDpAsState(
-        targetValue = if (isPressed && enabled) lipHeight - 0.5.dp else 0.dp,
+        targetValue = if (isPressed && enabled) 0.dp else 0.dp,
         animationSpec = spring(stiffness = Spring.StiffnessHigh),
         label = "tactile_press_offset"
     )
@@ -1072,14 +1072,14 @@ fun TaraqqubTactileIconButton(
     iconTint: Color = UmberSecondary,
     borderColor: Color = SandBorder,
     size: Dp = 52.dp,
-    lipHeight: Dp = 3.dp,
-    cornerRadius: Dp = 14.dp
+    lipHeight: Dp = 0.dp,
+    cornerRadius: Dp = 4.dp
 ) {
     val haptic = LocalHapticFeedback.current
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
     val pressOffset by animateDpAsState(
-        targetValue = if (isPressed && enabled) lipHeight - 0.5.dp else 0.dp,
+        targetValue = if (isPressed && enabled) 0.dp else 0.dp,
         animationSpec = spring(stiffness = Spring.StiffnessHigh),
         label = "tactile_icon_offset"
     )

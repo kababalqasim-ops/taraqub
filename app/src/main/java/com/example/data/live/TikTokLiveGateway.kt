@@ -1,6 +1,11 @@
 package com.example.data.live
 
 import com.example.data.model.LiveComment
+import com.example.data.model.RoundMode
+import com.example.domain.IngressSource
+import com.example.domain.IngressTicket
+import com.example.domain.IngressFrame
+import okio.ByteString
 import com.example.domain.ArabicNormalizer
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
@@ -15,7 +20,8 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import okhttp3.ConnectionSpec
+import com.example.data.security.ExternalNetworkPolicy
+import com.example.data.security.SecurePrefs
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
@@ -37,8 +43,15 @@ import kotlin.random.Random
  *    with optional custom encrypted wss:// relay override and optional API key.
  * 2) Local High-Speed & Stress-Burst Simulation Mode (explicitly badged in UI).
  */
+interface CompetitionIngressSink {
+    fun begin(source: IngressSource, receivedNano: Long): IngressTicket?
+    fun complete(ticket: IngressTicket, frame: IngressFrame)
+    fun sourceLost(source: IngressSource)
+}
+
 interface TikTokLiveGateway {
-    val comments: SharedFlow<LiveComment>
+    fun setCompetitionSink(sink: CompetitionIngressSink?)
+    fun currentIngressSource(): IngressSource?
     val statusEvents: SharedFlow<GatewayEvent>
     fun connectLive(username: String, wssBridgeUrl: String = "", apiKey: String = "")
     fun startSimulation(
@@ -94,15 +107,17 @@ data class RelayRequestSpec(
     val isBuiltIn: Boolean,
     val keyAttached: Boolean,
     val relayLabel: String
-)
+) {
+    override fun toString(): String = "RelayRequestSpec(relayLabel=$relayLabel, isBuiltIn=$isBuiltIn, keyAttached=$keyAttached)"
+}
 
 /**
  * Pure Kotlin helper for building a deduplicated, TLS-only (wss://) relay candidate list
- * and safely scoping optional custom API keys to the primary custom relay host via headers only.
+ * and safely scoping optional custom API keys to the configured primary custom relay endpoint via headers only.
  */
 object TikTokRelayPool {
     const val EULER_PRIMARY_WSS = "wss://ws.eulerstream.com"
-    const val TIKTOOL_SECONDARY_WSS = "wss://api.tik.tools/ws"
+    const val TIKTOOL_SECONDARY_WSS = "wss://api.tik.tools"
 
     private val BUILT_IN_HOSTS: Set<String> = setOf(
         "eulerstream.com",
@@ -130,21 +145,23 @@ object TikTokRelayPool {
     }
 
     fun buildCandidates(rawCustomRelays: String): List<String> {
-        val customValid = rawCustomRelays
-            .split(",", ";", "\n", " ")
-            .map { it.trim() }
-            .filter { it.isNotEmpty() && ArabicNormalizer.isValidWssUrl(it) }
-            .distinct()
-            .take(5)
-        // Always include built-in relays so fastest available encrypted relay wins automatically
-        return (customValid + DEFAULT_BUILT_IN_RELAYS).distinct()
+        // Explicitly configured endpoints consent to receiving the public handle.
+        // No automatic disclosure to unrelated providers; only configured relays race.
+        if (rawCustomRelays.isBlank()) return listOf(EULER_PRIMARY_WSS)
+        if (rawCustomRelays.length > 240) return emptyList()
+        return rawCustomRelays.split(Regex("[,;\\s]+"))
+            .filter { it.isNotBlank() && ExternalNetworkPolicy.endpoint(it) != null }
+            .distinctBy { ExternalNetworkPolicy.endpoint(it) }.take(4)
     }
+
+    fun keyEndpoint(rawCustomRelays: String): String? = buildCandidates(rawCustomRelays)
+        .firstOrNull { !isBuiltInRelay(it) }?.let(ExternalNetworkPolicy::endpoint)
 
     /**
      * Builds hardened WebSocket request specifications:
      * - Never puts the API key inside URL query parameters (prevents proxy/access-log leakage).
      * - Never attaches the API key to built-in default relays.
-     * - Attaches header-based auth strictly to the primary (first) custom relay host specified by the user.
+     * - Attaches header-based auth strictly to the primary (first) custom relay endpoint specified by the user.
      */
     fun buildRequestSpecs(
         candidates: List<String>,
@@ -152,21 +169,15 @@ object TikTokRelayPool {
         apiKey: String
     ): List<RelayRequestSpec> {
         val encodedUser = URLEncoder.encode(cleanUsername, "UTF-8")
-        val cleanKey = apiKey.trim()
-        val primaryCustomHost = candidates
-            .firstOrNull { !isBuiltInRelay(it) }
-            ?.let { extractHost(it) }
+        val cleanKey = apiKey.takeIf { SecurePrefs.isValidBridgeKey(it) }.orEmpty()
+        val primaryCustomEndpoint = candidates.firstOrNull { !isBuiltInRelay(it) }
+            ?.let(ExternalNetworkPolicy::endpoint)
 
-        return candidates.map { baseUrl ->
+        return candidates.filter { ExternalNetworkPolicy.endpoint(it) != null }.map { baseUrl ->
             val builtIn = isBuiltInRelay(baseUrl)
-            val host = extractHost(baseUrl)
-            val separator = if (baseUrl.contains("?")) "&" else "?"
-            val finalUrl = "${baseUrl}${separator}uniqueId=$encodedUser"
-
-            val attachKey = !builtIn &&
-                cleanKey.isNotEmpty() &&
-                primaryCustomHost != null &&
-                host == primaryCustomHost
+            val finalUrl = "$baseUrl?uniqueId=$encodedUser"
+            val attachKey = !builtIn && cleanKey.isNotEmpty() && primaryCustomEndpoint != null &&
+                ExternalNetworkPolicy.endpoint(baseUrl) == primaryCustomEndpoint
 
             val headers = if (attachKey) {
                 mapOf(
@@ -187,6 +198,23 @@ object TikTokRelayPool {
         }
     }
 
+    fun managedSpecs(handle: String, result: JSONObject): List<RelayRequestSpec> {
+        val tickets = result.optJSONArray("tickets") ?: return emptyList()
+        val encoded = URLEncoder.encode(handle, "UTF-8")
+        return (0 until minOf(tickets.length(), 2)).mapNotNull { i ->
+            val row = tickets.optJSONObject(i) ?: return@mapNotNull null
+            val token = row.optString("token")
+            if (token.length !in 16..8192) return@mapNotNull null
+            val base = when (row.optString("provider")) {
+                "euler" -> EULER_PRIMARY_WSS
+                "tiktools" -> TIKTOOL_SECONDARY_WSS
+                else -> return@mapNotNull null
+            }
+            RelayRequestSpec("$base?uniqueId=$encoded&jwtKey=${URLEncoder.encode(token, "UTF-8")}",
+                emptyMap(), true, false, friendlyLabelFor(base))
+        }.distinctBy { it.relayLabel }
+    }
+
     fun friendlyLabelFor(url: String): String = when {
         extractHost(url)?.let { it == "eulerstream.com" || it.endsWith(".eulerstream.com") } == true -> "خادم سريع 1"
         extractHost(url)?.let { it == "tik.tools" || it.endsWith(".tik.tools") } == true -> "خادم سريع 2"
@@ -202,7 +230,7 @@ object TikTokRelayPool {
  */
 object TikTokLiveCommentParser {
     private const val MAX_FRAME_CHARS = 32_768
-    private const val MAX_COMMENT_CHARS = 160
+    private const val MAX_COMMENT_CHARS = ArabicNormalizer.MAX_ANSWER_CODE_POINTS
     private val ALLOWED_EVENT_TYPES = setOf(
         "chat",
         "comment",
@@ -211,28 +239,47 @@ object TikTokLiveCommentParser {
         "chatmessage"
     )
 
-    fun parseFrame(
-        rawJson: String,
-        nextSequence: () -> Long,
-        arrivedNano: Long = System.nanoTime(),
-        arrivedEpochMs: Long = System.currentTimeMillis()
-    ): List<LiveComment> {
-        if (rawJson.isBlank() || rawJson.length > MAX_FRAME_CHARS) return emptyList()
+    fun parseFrame(rawJson: String, nextSequence: () -> Long,
+                   arrivedNano: Long = System.nanoTime(), arrivedEpochMs: Long = System.currentTimeMillis()): List<LiveComment> =
+        parseFrameDetailed(rawJson, nextSequence, arrivedNano, arrivedEpochMs).comments
+
+    fun parseFrameDetailed(rawJson: String, nextSequence: () -> Long,
+                           arrivedNano: Long, arrivedEpochMs: Long): IngressFrame {
+        if (rawJson.isBlank() || rawJson.length > MAX_FRAME_CHARS || !hasBoundedNesting(rawJson))
+            return IngressFrame(emptyList(), observed = 0, unknownLoss = true)
         return runCatching {
             val root = JSONObject(rawJson)
-            val messagesArray = root.optJSONArray("messages")
-            if (messagesArray != null) {
-                val results = ArrayList<LiveComment>(messagesArray.length())
-                for (i in 0 until messagesArray.length()) {
-                    val item = messagesArray.optJSONObject(i) ?: continue
-                    parseSingleObject(item, nextSequence, arrivedNano, arrivedEpochMs)?.let {
-                        results.add(it)
-                    }
-                }
-                return results
+            val batch = root.optJSONArray("messages")
+            if (batch != null && batch.length() > 128)
+                return IngressFrame(emptyList(), observed = batch.length(), dropped = batch.length())
+            val count = batch?.length() ?: 1
+            val results = ArrayList<LiveComment>(count)
+            var invalid = 0
+            repeat(count) { i ->
+                val obj = if (batch == null) root else batch.optJSONObject(i)
+                val parsed = obj?.let { parseSingleObject(it, nextSequence, arrivedNano, arrivedEpochMs) }
+                if (parsed == null) invalid++ else results.add(parsed)
             }
-            listOfNotNull(parseSingleObject(root, nextSequence, arrivedNano, arrivedEpochMs))
-        }.getOrDefault(emptyList())
+            IngressFrame(results, observed = count, invalid = invalid)
+        }.getOrElse { IngressFrame(emptyList(), observed = 0, unknownLoss = true) }
+    }
+
+    private fun hasBoundedNesting(raw: String): Boolean {
+        var depth = 0
+        var quoted = false
+        var escaped = false
+        for (c in raw) {
+            if (quoted) {
+                if (escaped) escaped = false
+                else if (c == '\\') escaped = true
+                else if (c == '"') quoted = false
+            } else when (c) {
+                '"' -> quoted = true
+                '{', '[' -> if (++depth > 24) return false
+                '}', ']' -> if (--depth < 0) return false
+            }
+        }
+        return depth == 0 && !quoted
     }
 
     private fun parseSingleObject(
@@ -251,17 +298,21 @@ object TikTokLiveCommentParser {
             "comment",
             payload.optString("content", payload.optString("text", ""))
         )
+        if (ArabicNormalizer.codePointCount(rawComment) > MAX_COMMENT_CHARS) return null
         val commentText = ArabicNormalizer.sanitizeDisplayText(rawComment, MAX_COMMENT_CHARS)
         if (commentText.isEmpty()) return null
 
-        val rawHandle = userObj.optString("uniqueId", userObj.optString("username", "viewer"))
-        val handle = ArabicNormalizer.sanitizeDisplayText(rawHandle, 40).ifBlank { "viewer" }
+        val rawHandle = userObj.optString("uniqueId", userObj.optString("username", ""))
+        val providerUserId = userObj.optString("userId", if (userObj !== payload) userObj.optString("id", "") else "")
+        val stableId = ArabicNormalizer.sanitizeDisplayText(providerUserId, 64)
+        val handle = ArabicNormalizer.sanitizeDisplayText(rawHandle, 40).ifBlank { stableId.take(40) }
+        if (handle.isBlank()) return null
         val rawNickname = userObj.optString("nickname", handle)
         val nickname = ArabicNormalizer.sanitizeDisplayText(rawNickname, 48).ifBlank { handle }
-        val userId = ArabicNormalizer.sanitizeDisplayText(
-            userObj.optString("userId", userObj.optString("id", handle)),
-            64
-        ).ifBlank { handle }
+        val userId = stableId.ifBlank { "handle:${handle.lowercase()}" }
+        val providerEventId = ArabicNormalizer.sanitizeDisplayText(
+            payload.optString("msgId", payload.optString("messageId", obj.optString("eventId", ""))), 128
+        ).takeIf { it.isNotBlank() }
 
         val avatar = extractSafeAvatarUrl(userObj)
 
@@ -273,7 +324,8 @@ object TikTokLiveCommentParser {
             text = commentText,
             arrivedNano = arrivedNano,
             arrivedEpochMs = arrivedEpochMs,
-            sequenceNumber = nextSequence()
+            sequenceNumber = nextSequence(),
+            providerEventId = providerEventId
         )
     }
 
@@ -296,17 +348,28 @@ object TikTokLiveCommentParser {
     }
 }
 
-class DefaultTikTokLiveGateway : TikTokLiveGateway {
+class DefaultTikTokLiveGateway(
+    private val managedTickets: (suspend (String) -> List<RelayRequestSpec>)? = null
+) : TikTokLiveGateway {
 
     private val sequence = AtomicLong(0L)
     private val raceGeneration = AtomicLong(0L)
 
-    private val _comments = MutableSharedFlow<LiveComment>(
-        replay = 0,
-        extraBufferCapacity = 2048,
-        onBufferOverflow = BufferOverflow.DROP_OLDEST
-    )
-    override val comments: SharedFlow<LiveComment> = _comments.asSharedFlow()
+    @Volatile private var competitionSink: CompetitionIngressSink? = null
+    @Volatile private var ingressSource: IngressSource? = null
+    override fun setCompetitionSink(sink: CompetitionIngressSink?) { competitionSink = sink }
+    override fun currentIngressSource(): IngressSource? = ingressSource
+
+    private fun loseSource(expected: Long? = null) {
+        val lost = synchronized(raceLock) {
+            val current = ingressSource
+            if (current != null && (expected == null || current.connectionId == expected)) {
+                ingressSource = null
+                current
+            } else null
+        }
+        lost?.let { competitionSink?.sourceLost(it) }
+    }
 
     private val _statusEvents = MutableSharedFlow<GatewayEvent>(
         replay = 1,
@@ -317,10 +380,7 @@ class DefaultTikTokLiveGateway : TikTokLiveGateway {
 
     // Hardened TLS-only client — no plaintext downgrade, no redirects (SSRF mitigation)
     // 30s ping interval keeps carrier/NAT mappings alive without killing slightly slow public relays
-    private val okHttpClient: OkHttpClient = OkHttpClient.Builder()
-        .connectionSpecs(listOf(ConnectionSpec.MODERN_TLS))
-        .followRedirects(false)
-        .followSslRedirects(false)
+    private val okHttpClient: OkHttpClient = ExternalNetworkPolicy.clientBuilder()
         .retryOnConnectionFailure(true)
         .connectTimeout(12, TimeUnit.SECONDS)
         .readTimeout(0, TimeUnit.MILLISECONDS)
@@ -329,6 +389,7 @@ class DefaultTikTokLiveGateway : TikTokLiveGateway {
 
     private val reconnectScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val userRequestedDisconnect = AtomicBoolean(true)
+    private val released = AtomicBoolean(false)
     private val reconnectAttempt = AtomicInteger(0)
 
     @Volatile
@@ -345,9 +406,11 @@ class DefaultTikTokLiveGateway : TikTokLiveGateway {
     private val racingSockets = mutableListOf<WebSocket>()
     private var simulationJob: Job? = null
     private var reconnectJob: Job? = null
+    private var ticketJob: Job? = null
     private var stableResetJob: Job? = null
 
     override fun connectLive(username: String, wssBridgeUrl: String, apiKey: String) {
+        if (released.get()) return
         stopActiveResources()
         val cleanUser = ArabicNormalizer.sanitizeTikTokUsername(username)
         if (!ArabicNormalizer.isValidTikTokUsername(cleanUser)) {
@@ -359,7 +422,7 @@ class DefaultTikTokLiveGateway : TikTokLiveGateway {
 
         desiredUsername = cleanUser
         desiredWssBridgeUrl = wssBridgeUrl
-        desiredApiKey = apiKey.trim()
+        desiredApiKey = apiKey.takeIf { SecurePrefs.isValidBridgeKey(it) }.orEmpty()
         userRequestedDisconnect.set(false)
         reconnectAttempt.set(0)
 
@@ -375,11 +438,32 @@ class DefaultTikTokLiveGateway : TikTokLiveGateway {
         cleanUser: String,
         wssBridgeUrl: String,
         apiKey: String,
-        isReconnect: Boolean
+        isReconnect: Boolean,
+        suppliedSpecs: List<RelayRequestSpec>? = null
     ) {
-        if (userRequestedDisconnect.get()) return
+        if (released.get() || userRequestedDisconnect.get()) return
+        if (wssBridgeUrl.isBlank() && suppliedSpecs == null && managedTickets != null) {
+            val generation = raceGeneration.incrementAndGet()
+            if (!isReconnect) _statusEvents.tryEmit(GatewayEvent.Connecting)
+            ticketJob?.cancel()
+            ticketJob = reconnectScope.launch {
+                val tickets = try { managedTickets.invoke(cleanUser) }
+                catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                catch (_: Exception) { emptyList() }
+                if (generation != raceGeneration.get() || userRequestedDisconnect.get()) return@launch
+                if (tickets.isEmpty()) {
+                    if (isReconnect) scheduleReconnect(generation, null, if (reconnectAttempt.get() > 3) 30000L else 15000L)
+                    else _statusEvents.tryEmit(GatewayEvent.Error("تعذر إصدار اعتماد للوسطاء. تحقق من تهيئة خدمة الربط."))
+                } else openRelayRace(cleanUser, wssBridgeUrl, apiKey, true, tickets)
+            }
+            return
+        }
         val candidates = TikTokRelayPool.buildCandidates(wssBridgeUrl)
-        val specs = TikTokRelayPool.buildRequestSpecs(candidates, cleanUser, apiKey)
+        val specs = suppliedSpecs ?: TikTokRelayPool.buildRequestSpecs(candidates, cleanUser, apiKey)
+        if (specs.isEmpty()) {
+            _statusEvents.tryEmit(GatewayEvent.Error("Invalid relay address"))
+            return
+        }
         val genId = raceGeneration.incrementAndGet()
         val winnerChosen = AtomicBoolean(false)
         val failedCount = AtomicInteger(0)
@@ -409,6 +493,9 @@ class DefaultTikTokLiveGateway : TikTokLiveGateway {
                 requestBuilder.build(),
                 object : WebSocketListener() {
                     override fun onOpen(webSocket: WebSocket, response: Response) {
+                        if (raceGeneration.get() != genId || userRequestedDisconnect.get()) webSocket.cancel()
+                    }
+                    private fun claimReady(webSocket: WebSocket) {
                         if (raceGeneration.get() != genId || userRequestedDisconnect.get()) {
                             webSocket.cancel()
                             return
@@ -419,6 +506,7 @@ class DefaultTikTokLiveGateway : TikTokLiveGateway {
                                     listOf(webSocket)
                                 } else {
                                     activeWebSocket = webSocket
+                                    ingressSource = IngressSource(genId, RoundMode.LIVE)
                                     val losers = racingSockets.filter { it !== webSocket }
                                     racingSockets.clear()
                                     losers
@@ -453,14 +541,29 @@ class DefaultTikTokLiveGateway : TikTokLiveGateway {
                     }
 
                     override fun onMessage(webSocket: WebSocket, text: String) {
-                        if (raceGeneration.get() != genId || activeWebSocket !== webSocket) return
-                        val parsed = TikTokLiveCommentParser.parseFrame(
-                            rawJson = text,
-                            nextSequence = { sequence.incrementAndGet() }
-                        )
-                        for (comment in parsed) {
-                            _comments.tryEmit(comment)
+                        val nano = System.nanoTime()
+                        val epoch = System.currentTimeMillis()
+                        if (!winnerChosen.get()) {
+                            // Only a real, valid chat proves the room is delivering comments.
+                            // No competition exists until the source has been selected.
+                            val readiness = TikTokLiveCommentParser.parseFrameDetailed(text, { 0L }, nano, epoch)
+                            if (readiness.comments.isNotEmpty()) claimReady(webSocket)
+                            return
                         }
+                        val source = ingressSource ?: return
+                        if (source.connectionId != genId || source.mode != RoundMode.LIVE || activeWebSocket !== webSocket) return
+                        val sink = competitionSink ?: return
+                        val ticket = sink.begin(source, nano) ?: return
+                        val frame = TikTokLiveCommentParser.parseFrameDetailed(text, { sequence.incrementAndGet() }, nano, epoch)
+                        sink.complete(ticket, frame)
+                    }
+
+                    override fun onMessage(webSocket: WebSocket, bytes: ByteString) {
+                        val source = ingressSource ?: return
+                        if (source.connectionId != genId || activeWebSocket !== webSocket) return
+                        val sink = competitionSink ?: return
+                        val ticket = sink.begin(source, System.nanoTime()) ?: return
+                        sink.complete(ticket, IngressFrame(emptyList(), 0, unknownLoss = true))
                     }
 
                     override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
@@ -477,13 +580,14 @@ class DefaultTikTokLiveGateway : TikTokLiveGateway {
                         val code = response?.code
 
                         if (wasActive) {
+                            loseSource(genId)
                             stableResetJob?.cancel()
                             if ((code == 401 || code == 403) && spec.keyAttached) {
                                 userRequestedDisconnect.set(true)
                                 _statusEvents.tryEmit(GatewayEvent.Error(friendlyErrorForCode(code)))
                                 return
                             }
-                            scheduleReconnect(genId = genId, reasonCode = code)
+                            scheduleReconnect(genId = genId, reasonCode = code, customDelayMs = if (code == 429 || code == 404 || reconnectAttempt.get() > 2) null else 250L)
                             return
                         }
 
@@ -508,21 +612,28 @@ class DefaultTikTokLiveGateway : TikTokLiveGateway {
                                 false
                             }
                         }
-                        if (!wasActive) return
+                        if (!wasActive) {
+                            if (raceGeneration.get() == genId && !userRequestedDisconnect.get() && !winnerChosen.get()) {
+                                updatePriorityCode(highestPriorityCode, when(code) { 4404, 4005 -> 404; 4429 -> 429; 4401 -> 401; else -> null })
+                                if (failedCount.incrementAndGet() >= specs.size) handleAllCandidatesFailed(genId, highestPriorityCode.get(), keyRejectedByCustom.get())
+                            }
+                            return
+                        }
+                        loseSource(genId)
                         stableResetJob?.cancel()
                         if (userRequestedDisconnect.get()) {
                             _statusEvents.tryEmit(GatewayEvent.Disconnected)
                             return
                         }
                         // Server closed connection (idle recycle, 1000, 1001, etc.) — seamlessly keep alive
-                        scheduleReconnect(genId = genId, reasonCode = code)
+                        scheduleReconnect(genId = genId, reasonCode = code, customDelayMs = when(code) { 4429 -> 15000L; 4404, 4005 -> ReconnectBackoff.OFFLINE_RETRY_DELAY_MS; else -> 250L })
                     }
                 }
             )
 
             // Register atomically: if another relay already won or race was cancelled, cancel immediately
             val shouldCancelNow = synchronized(raceLock) {
-                if (raceGeneration.get() != genId || userRequestedDisconnect.get() || winnerChosen.get()) {
+                if (raceGeneration.get() != genId || userRequestedDisconnect.get() || (winnerChosen.get() && activeWebSocket !== socket)) {
                     true
                 } else {
                     racingSockets.add(socket)
@@ -623,13 +734,19 @@ class DefaultTikTokLiveGateway : TikTokLiveGateway {
         scope: CoroutineScope,
         burstMode: Boolean
     ) {
+        if (released.get()) return
         userRequestedDisconnect.set(true)
         desiredUsername = ""
+        desiredWssBridgeUrl = ""
+        desiredApiKey = ""
         stopActiveResources()
+        val source = IngressSource(raceGeneration.get(), RoundMode.SIMULATION)
+        ingressSource = source
         val cleanUser = ArabicNormalizer.sanitizeTikTokUsername(username).ifBlank { "taraqqub_demo" }
         _statusEvents.tryEmit(GatewayEvent.ConnectedSimulation(cleanUser))
 
         val errorHandler = CoroutineExceptionHandler { _, _ ->
+            loseSource(source.connectionId)
             _statusEvents.tryEmit(GatewayEvent.Error("توقفت التجربة بشكل غير متوقع."))
         }
 
@@ -641,19 +758,20 @@ class DefaultTikTokLiveGateway : TikTokLiveGateway {
                     // Heavy traffic stress test: ~45 comments/sec without stalling UI
                     repeat(5) {
                         tick++
-                        emitSimulatedComment(tick, activeAnswersProvider(), distractors, stressId = tick)
+                        emitSimulatedComment(source, tick, activeAnswersProvider(), distractors, stressId = tick)
                     }
                     delay(110L)
                 } else {
                     delay(Random.nextLong(260L, 680L))
                     tick++
-                    emitSimulatedComment(tick, activeAnswersProvider(), distractors, stressId = null)
+                    emitSimulatedComment(source, tick, activeAnswersProvider(), distractors, stressId = null)
                 }
             }
         }
     }
 
     private fun emitSimulatedComment(
+        source: IngressSource,
         tick: Int,
         targets: List<String>,
         distractors: List<String>,
@@ -683,24 +801,29 @@ class DefaultTikTokLiveGateway : TikTokLiveGateway {
             distractors[Random.nextInt(distractors.size)]
         }
 
-        _comments.tryEmit(
-            LiveComment(
+        if (ingressSource != source) return
+        val sink = competitionSink ?: return
+        val nano = System.nanoTime()
+        val ticket = sink.begin(source, nano) ?: return
+        sink.complete(ticket, IngressFrame(listOf(LiveComment(
                 userId = "sim_$handle",
                 uniqueUsername = handle,
                 displayName = displayName,
                 avatarUrl = "",
                 text = commentText,
-                arrivedNano = System.nanoTime(),
+                arrivedNano = nano,
                 arrivedEpochMs = System.currentTimeMillis(),
                 sequenceNumber = sequence.incrementAndGet()
-            )
-        )
+            )), observed = 1))
     }
 
     private fun stopActiveResources() {
         raceGeneration.incrementAndGet()
+        loseSource()
         reconnectJob?.cancel()
         reconnectJob = null
+        ticketJob?.cancel()
+        ticketJob = null
         stableResetJob?.cancel()
         stableResetJob = null
         simulationJob?.cancel()
@@ -715,7 +838,7 @@ class DefaultTikTokLiveGateway : TikTokLiveGateway {
         for (socket in socketsToCancel) {
             socket.cancel()
         }
-        wsToClose?.close(1000, "User disconnected")
+        wsToClose?.cancel()
     }
 
     override fun disconnect() {
@@ -729,7 +852,9 @@ class DefaultTikTokLiveGateway : TikTokLiveGateway {
     }
 
     override fun release() {
+        released.set(true)
         disconnect()
+        competitionSink = null
         reconnectScope.cancel()
     }
 

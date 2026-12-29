@@ -19,3 +19,25 @@ debug.keystore
 .android-preview/
 *-debug.log
 
+
+# Private signing keys, service-account credentials and local Firebase configuration
+*.jks
+*.keystore
+*.p12
+*.pem
+*.key
+.env.*
+!.env.example
+/app/google-services.json
+*service-account*.json
+*serviceAccount*.json
+
+/node_modules/
+/firebase-debug.log
+/firestore-debug.log
+
+/functions/node_modules/
+# Local development and backup files
+local-changes.patch
+firestore-debug.logecho # Local and temporary filesecho local-changes.patchecho firestore-debug.logecho __pycache__/echo *.py[cod]
+__pycache__/

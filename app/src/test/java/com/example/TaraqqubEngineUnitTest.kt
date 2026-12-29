@@ -4,6 +4,7 @@ import com.example.data.model.LiveComment
 import com.example.domain.ArabicNormalizer
 import com.example.domain.LiveMatchEngine
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -108,10 +109,10 @@ class TaraqqubEngineUnitTest {
             "wss://fast-a.example.com/live, ws://insecure.example.com/bad, https://wrong.example.com, wss://fast-a.example.com/live"
         )
         assertTrue(candidates.contains("wss://fast-a.example.com/live"))
-        assertTrue(candidates.contains(com.example.data.live.TikTokRelayPool.EULER_PRIMARY_WSS))
-        assertTrue(candidates.contains(com.example.data.live.TikTokRelayPool.TIKTOOL_SECONDARY_WSS))
+        assertEquals(listOf(com.example.data.live.TikTokRelayPool.EULER_PRIMARY_WSS), com.example.data.live.TikTokRelayPool.buildCandidates(""))
+        assertFalse(candidates.contains(com.example.data.live.TikTokRelayPool.TIKTOOL_SECONDARY_WSS))
         assertTrue(candidates.none { it.startsWith("ws://") || it.startsWith("https://") })
-        assertEquals(3, candidates.size)
+        assertEquals(1, candidates.size)
     }
 
     @Test

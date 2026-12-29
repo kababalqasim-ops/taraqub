@@ -25,6 +25,15 @@ service cloud.firestore {
         request.auth.token.email.lower().matches('^[a-z0-9.+_\\-]{1,64}@gmail\\.com$');
     }
 
+    function isTrustedTikTokAuth() {
+      return isSignedIn() && request.auth.uid.matches('^tt_[a-f0-9]{64}$') &&
+        'taraqub_tiktok' in request.auth.token && request.auth.token.taraqub_tiktok == true;
+    }
+
+    function isVerifiedAccount() {
+      return isVerifiedGmailAuth() || isTrustedTikTokAuth();
+    }
+
     function authEmailLower() {
       return request.auth.token.email.lower();
     }
@@ -93,22 +102,27 @@ service cloud.firestore {
       );
     }
 
-    // RE2 (?s)^.{1,N}$ fails closed on non-strings, enforces non-empty length <= N Unicode code points in linear time,
-    // and keeps 10-answer slot replacements safely under Firestore Rules' 1,000-expression limit.
+    // Each accepted variant is limited to 240 Unicode code points and 20 words.
+    // Unicode space separators are supported; control characters and surrounding whitespace are rejected.
+    function isValidAnswerText(value, pattern) {
+      return value is string && value.matches(pattern) &&
+        value.matches('^[^\\s\\p{Z}\\x00-\\x1F\\x7F]+([\\p{Zs}]+[^\\s\\p{Z}\\x00-\\x1F\\x7F]+){0,19}$');
+    }
+
     function isValidStringList10(list, pattern) {
       return list is list &&
         list.size() >= 1 &&
         list.size() <= 10 &&
-        (list.size() <= 0 || list[0].matches(pattern)) &&
-        (list.size() <= 1 || list[1].matches(pattern)) &&
-        (list.size() <= 2 || list[2].matches(pattern)) &&
-        (list.size() <= 3 || list[3].matches(pattern)) &&
-        (list.size() <= 4 || list[4].matches(pattern)) &&
-        (list.size() <= 5 || list[5].matches(pattern)) &&
-        (list.size() <= 6 || list[6].matches(pattern)) &&
-        (list.size() <= 7 || list[7].matches(pattern)) &&
-        (list.size() <= 8 || list[8].matches(pattern)) &&
-        (list.size() <= 9 || list[9].matches(pattern));
+        (list.size() <= 0 || isValidAnswerText(list[0], pattern)) &&
+        (list.size() <= 1 || isValidAnswerText(list[1], pattern)) &&
+        (list.size() <= 2 || isValidAnswerText(list[2], pattern)) &&
+        (list.size() <= 3 || isValidAnswerText(list[3], pattern)) &&
+        (list.size() <= 4 || isValidAnswerText(list[4], pattern)) &&
+        (list.size() <= 5 || isValidAnswerText(list[5], pattern)) &&
+        (list.size() <= 6 || isValidAnswerText(list[6], pattern)) &&
+        (list.size() <= 7 || isValidAnswerText(list[7], pattern)) &&
+        (list.size() <= 8 || isValidAnswerText(list[8], pattern)) &&
+        (list.size() <= 9 || isValidAnswerText(list[9], pattern));
     }
 
     // Validates exact 4-key map shape, strict types, and Unicode code-point bounds matching Kotlin client policy.
@@ -142,6 +156,8 @@ service cloud.firestore {
         data.showAvatars is bool &&
         data.autoAdvanceQueue is bool &&
         data.smartArabicMatch is bool &&
+        (!("equivalentDigits" in data) || data.equivalentDigits is bool) &&
+        (!("equivalentCommas" in data) || data.equivalentCommas is bool) &&
         data.privacyMaskInQueue is bool &&
         isValidOptionalEmail(data) &&
         isValidOptionalString(data, 'tiktokUsername', 40) &&
@@ -155,8 +171,8 @@ service cloud.firestore {
       return data.userId == userId &&
         data.orderIndex is int && data.orderIndex >= 0 && data.orderIndex <= 39 &&
         data.promptLabel is string && data.promptLabel.size() <= 100 &&
-        isValidStringList10(data.answers, '^[^\\s\\r\\n]([^\\r\\n]{0,58}[^\\s\\r\\n])?$') &&
-        isValidStringList10(data.normalizedAnswers, '^[^\\s\\r\\n]([^\\r\\n]{0,118}[^\\s\\r\\n])?$') &&
+        isValidStringList10(data.answers, '^[^\\s\\r\\n]([^\\r\\n]{0,238}[^\\s\\r\\n])?$') &&
+        isValidStringList10(data.normalizedAnswers, '^[^\\s\\r\\n]([^\\r\\n]{0,238}[^\\s\\r\\n])?$') &&
         data.answers.size() == data.normalizedAnswers.size() &&
         data.status in ['WAITING', 'ACTIVE', 'REVEALED', 'COMPLETED'] &&
         (!('itemInstanceId' in data) || isValidInstanceId(data.itemInstanceId)) &&
@@ -175,31 +191,40 @@ service cloud.firestore {
         data.createdAt is timestamp && data.createdAt <= request.time;
     }
 
+    // Trusted account ownership records. Only the Admin SDK can write proofs.
+    match /broadcast_ownership/{userId} {
+      // The owner may read their own missing/expired proof to distinguish an unverified
+      // account from a permission failure. Only the server may create or change proof.
+      allow get: if isVerifiedAccount() && isOwner(userId);
+      allow list, create, update, delete: if false;
+    }
+
     // --- Collection Rules ---
     match /users/{userId} {
-      allow get: if isOwner(userId) && isValidId(userId);
+      allow get: if isVerifiedAccount() && isOwner(userId) && isValidId(userId);
       allow list: if false;
 
       allow create: if isOwner(userId) &&
-        isVerifiedGmailAuth() &&
+        isVerifiedAccount() &&
         isValidId(userId) &&
         incoming().keys().hasAll([
-          'userId', 'displayName', 'email', 'showAvatars', 'autoAdvanceQueue',
+          'userId', 'displayName', 'showAvatars', 'autoAdvanceQueue',
           'smartArabicMatch', 'privacyMaskInQueue', 'createdAt', 'updatedAt'
         ]) &&
         incoming().keys().hasOnly([
           'userId', 'displayName', 'email', 'tiktokUsername', 'developerTiktokUrl',
-          'wssBridgeUrl', 'showAvatars', 'autoAdvanceQueue', 'smartArabicMatch',
+          'wssBridgeUrl', 'showAvatars', 'autoAdvanceQueue', 'smartArabicMatch', 'equivalentDigits', 'equivalentCommas',
           'privacyMaskInQueue', 'createdAt', 'updatedAt'
         ]) &&
         isValidUserProfile(incoming(), userId) &&
-        incoming().email == authEmailLower();
+        ((isVerifiedGmailAuth() && 'email' in incoming() && incoming().email == authEmailLower()) ||
+          (isTrustedTikTokAuth() && !('email' in incoming())));
 
       // Action-based update:
       // 1) Normal settings update keeps email strictly immutable (supports legacy normalized emails).
       // 2) One-time self-healing upgrade lets an existing account update ONLY email + updatedAt to authEmailLower().
       allow update: if isOwner(userId) &&
-        isVerifiedGmailAuth() &&
+        isVerifiedAccount() &&
         isValidId(userId) &&
         isValidUserProfile(incoming(), userId) &&
         incoming().userId == existing().userId &&
@@ -207,14 +232,14 @@ service cloud.firestore {
           (
             incoming().diff(existing()).affectedKeys().hasOnly([
               'displayName', 'tiktokUsername', 'developerTiktokUrl',
-              'wssBridgeUrl', 'showAvatars', 'autoAdvanceQueue', 'smartArabicMatch',
-              'privacyMaskInQueue', 'updatedAt'
+              'wssBridgeUrl', 'showAvatars', 'autoAdvanceQueue', 'smartArabicMatch', 'equivalentDigits', 'equivalentCommas',
+              'privacyMaskInQueue', 'equivalentDigits', 'equivalentCommas', 'updatedAt'
             ]) &&
             ((!('email' in existing()) && !('email' in incoming())) ||
              (('email' in existing()) && ('email' in incoming()) && incoming().email == existing().email))
           ) ||
           (
-            incoming().diff(existing()).affectedKeys().hasOnly(['email', 'updatedAt']) &&
+            isVerifiedGmailAuth() && incoming().diff(existing()).affectedKeys().hasOnly(['email', 'updatedAt']) &&
             (!('email' in existing()) || existing().email != authEmailLower()) &&
             'email' in incoming() &&
             incoming().email == authEmailLower()
@@ -226,11 +251,11 @@ service cloud.firestore {
 
       // Subcollection: 40-slot broadcast queue (slot_0 .. slot_39)
       match /answer_queue/{itemId} {
-        allow get: if isOwner(userId) && isValidId(userId) && isValidId(itemId);
-        allow list: if isOwner(userId) && isValidId(userId);
+        allow get: if isVerifiedAccount() && isOwner(userId) && isValidId(userId) && isValidId(itemId);
+        allow list: if isVerifiedAccount() && isOwner(userId) && isValidId(userId);
 
         // New items MUST use deterministic slot IDs (slot_0..slot_39) and include itemInstanceId.
-        allow create: if isVerifiedGmailAuth() &&
+        allow create: if isVerifiedAccount() &&
           request.auth.uid == userId &&
           isValidId(userId) &&
           isValidQueueSlotId(itemId) &&
@@ -244,7 +269,7 @@ service cloud.firestore {
         // Action-based update:
         // 1) Normal edit/reorder/status update (works on both slot and legacy items; preserves itemInstanceId & createdAt).
         // 2) Slot replacement (overwriting an occupied slot_k with a brand new question) MUST rotate itemInstanceId.
-        allow update: if isVerifiedGmailAuth() &&
+        allow update: if isVerifiedAccount() &&
           request.auth.uid == userId &&
           isValidId(userId) &&
           isValidId(itemId) &&
@@ -277,10 +302,10 @@ service cloud.firestore {
 
       // Subcollection: immutable completed round history
       match /rounds/{roundId} {
-        allow get: if isOwner(userId) && isValidId(userId) && isValidId(roundId);
-        allow list: if isOwner(userId) && isValidId(userId);
+        allow get: if isVerifiedAccount() && isOwner(userId) && isValidId(userId) && isValidId(roundId);
+        allow list: if isVerifiedAccount() && isOwner(userId) && isValidId(userId);
 
-        allow create: if isVerifiedGmailAuth() &&
+        allow create: if isVerifiedAccount() &&
           request.auth.uid == userId &&
           isValidId(userId) &&
           isValidId(roundId) &&

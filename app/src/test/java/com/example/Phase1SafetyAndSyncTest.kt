@@ -339,9 +339,7 @@ class Phase1SafetyAndSyncTest {
     @Test
     fun relayPool_neverSendsApiKeyToBuiltInRelaysOrInQueryUrl() {
         val secret = "test_relay_secret_value_12345"
-        val candidates = TikTokRelayPool.buildCandidates(
-            "wss://primary-custom.example.com/ws, wss://secondary-custom.example.org/ws, wss://WS.EULERSTREAM.COM/"
-        )
+        val candidates = listOf("wss://primary-custom.example.com/ws", "wss://secondary-custom.example.org/ws", "wss://WS.EULERSTREAM.COM/", "wss://primary-custom.example.com/other")
         val specs = TikTokRelayPool.buildRequestSpecs(
             candidates = candidates,
             cleanUsername = "creator_iq",
@@ -367,6 +365,7 @@ class Phase1SafetyAndSyncTest {
         assertEquals("Bearer $secret", primaryCustom.headers["Authorization"])
         assertEquals(secret, primaryCustom.headers["x-api-key"])
 
+        assertFalse(specs.first { it.url.contains("/other?") }.keyAttached)
         val secondaryCustom = specs.first { it.url.contains("secondary-custom.example.org") }
         assertFalse(secondaryCustom.keyAttached)
         assertTrue("Secondary unrelated custom host must not receive primary host key", secondaryCustom.headers.isEmpty())

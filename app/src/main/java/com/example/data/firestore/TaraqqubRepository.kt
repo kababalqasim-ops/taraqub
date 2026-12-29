@@ -2,6 +2,8 @@ package com.example.data.firestore
 
 import android.content.Context
 import com.example.R
+import com.example.data.security.AccountSession
+import com.example.auth.isEligibleAccount
 import com.example.data.model.MatchedWinner
 import com.example.data.model.QueueItem
 import com.example.data.model.QueueItemStatus
@@ -103,25 +105,31 @@ class TaraqqubRepository(
     private val userIdProvider: () -> String
 ) {
 
-    constructor(db: FirebaseFirestore) : this(
-        db = db,
+    constructor(context: Context, uid: String) : this(
+        db = FirebaseFirestore.getInstance(context.applicationContext.getString(R.string.firestore_database_id)),
         userIdProvider = {
-            Firebase.auth.currentUser?.uid?.takeIf { it.isNotBlank() }
-                ?: throw IllegalStateException("يجب تسجيل الدخول بحساب Google أولاً")
+            Firebase.auth.currentUser?.takeIf { it.uid == uid && isEligibleAccount(it) }?.uid
+                ?: throw IllegalStateException("Account session is no longer active")
         }
     )
 
-    constructor(context: Context) : this(
-        FirebaseFirestore.getInstance(
-            context.applicationContext.getString(R.string.firestore_database_id)
-        )
-    )
-
     private val auth get() = Firebase.auth
+    private val session = AccountSession { runCatching { userIdProvider() }.getOrNull() }
+    fun isSessionActive(): Boolean = session.isActive()
+    fun closeSession() = session.close()
+    private fun requireUserId(): String = session.requireUid()
 
-    private fun requireUserId(): String =
-        userIdProvider().takeIf { it.isNotBlank() }
-            ?: throw IllegalStateException("يجب تسجيل الدخول بحساب Google أولاً")
+    /** Only an authenticated backend can write this document; check server, never cache. */
+    suspend fun hasVerifiedBroadcastHandle(handle: String): Boolean {
+        val uid = requireUserId()
+        val proof = db.collection("broadcast_ownership").document(uid)
+            .get(com.google.firebase.firestore.Source.SERVER).await()
+        requireUserId()
+        return proof.getString("handle")?.equals(handle, ignoreCase = true) == true &&
+            proof.getString("uid") == uid &&
+            (proof.getTimestamp("expiresAt")?.toDate()?.time ?: 0L) > System.currentTimeMillis() &&
+            proof.getString("method") in setOf("oauth", "bio")
+    }
 
     private fun sanitizeAnswersForStorage(rawAnswers: List<String>): List<String> =
         rawAnswers
@@ -131,7 +139,7 @@ class TaraqqubRepository(
             .take(10)
 
     private fun normalizeAnswerForStorage(raw: String, smartArabic: Boolean): String {
-        val normalized = ArabicNormalizer.normalize(raw, smartArabic)
+        val normalized = ArabicNormalizer.answerKey(raw, smartArabic)
             .ifEmpty { raw }
         val sanitized = ArabicNormalizer.sanitizeDisplayText(
             normalized,
@@ -140,7 +148,10 @@ class TaraqqubRepository(
         return sanitized.ifEmpty { "—" }
     }
 
-    private fun userDoc(uid: String) = db.collection("users").document(uid)
+    private fun userDoc(uid: String): DocumentReference {
+        check(uid == requireUserId())
+        return db.collection("users").document(uid)
+    }
     private fun queueCollection(uid: String) = userDoc(uid).collection("answer_queue")
     private fun roundsCollection(uid: String) = userDoc(uid).collection("rounds")
 
@@ -156,6 +167,7 @@ class TaraqqubRepository(
         emitAll(
             userDoc(uid).snapshots()
                 .map { snapshot ->
+                    requireUserId()
                     snapshot.toObject(UserProfile::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
                 }
                 .catch { error -> logFlowError(error, OperationType.GET, path, uid); throw error }
@@ -170,6 +182,7 @@ class TaraqqubRepository(
                 .orderBy("orderIndex", Query.Direction.ASCENDING)
                 .snapshots()
                 .map { snapshot ->
+                    requireUserId()
                     snapshot.toObjects(QueueItem::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
                 }
                 .catch { error -> logFlowError(error, OperationType.LIST, path, uid); throw error }
@@ -185,6 +198,7 @@ class TaraqqubRepository(
                 .limit(50)
                 .snapshots()
                 .map { snapshot ->
+                    requireUserId()
                     val cutoffMs = System.currentTimeMillis() - ROUND_TTL_MS
                     snapshot.toObjects(RoundHistory::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
                         .filter { round ->
@@ -201,7 +215,7 @@ class TaraqqubRepository(
         email: String,
         initialTiktokUsername: String
     ): Result<Unit> {
-        var path = "users/${auth.currentUser?.uid ?: "unauthenticated"}"
+        var path = "users/session"
         return try {
             val uid = requireUserId()
             val ref = userDoc(uid)
@@ -209,8 +223,9 @@ class TaraqqubRepository(
             // Prefer authoritative Auth email verbatim in lowercase (preserving dots and +alias)
             val rawEmail = auth.currentUser?.email?.trim()?.lowercase()?.takeIf { it.isNotBlank() }
                 ?: email.trim().lowercase()
+            val tikTokAccount = com.example.auth.isTikTokAccount(auth.currentUser)
             val gmailValidation = ArabicNormalizer.validateAndNormalizeGmail(rawEmail)
-            if (gmailValidation.isFailure) {
+            if (!tikTokAccount && gmailValidation.isFailure) {
                 return Result.failure(gmailValidation.exceptionOrNull() ?: IllegalArgumentException("بريد غير صالح"))
             }
             val exactLowerEmail = rawEmail.take(120)
@@ -219,10 +234,9 @@ class TaraqqubRepository(
             if (!existing.exists()) {
                 val cleanName = ArabicNormalizer.sanitizeDisplayText(displayName, 80).ifBlank { "مضيف ترقب" }
                 val cleanTiktok = ArabicNormalizer.sanitizeTikTokUsername(initialTiktokUsername).take(40)
-                val payload = mapOf(
+                val payload = mutableMapOf<String, Any>(
                     "userId" to uid,
                     "displayName" to cleanName,
-                    "email" to exactLowerEmail,
                     "tiktokUsername" to cleanTiktok,
                     "developerTiktokUrl" to UserProfile.DEFAULT_DEV_TIKTOK_URL,
                     "wssBridgeUrl" to "",
@@ -233,12 +247,15 @@ class TaraqqubRepository(
                     "createdAt" to FieldValue.serverTimestamp(),
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
+                if (!tikTokAccount) payload["email"] = exactLowerEmail
+                requireUserId()
                 ref.set(payload).await()
             } else {
                 // One-time self-healing upgrade for legacy normalized emails (separate from normal settings updates)
                 val existingEmail = existing.getString("email").orEmpty().trim().lowercase()
-                if (existingEmail != exactLowerEmail) {
+                if (!tikTokAccount && existingEmail != exactLowerEmail) {
                     try {
+                        requireUserId()
                         ref.update(
                             mapOf(
                                 "email" to exactLowerEmail,
@@ -262,6 +279,7 @@ class TaraqqubRepository(
                 }
                 if (updates.isNotEmpty()) {
                     updates["updatedAt"] = FieldValue.serverTimestamp()
+                    requireUserId()
                     ref.update(updates).await()
                 }
             }
@@ -275,7 +293,7 @@ class TaraqqubRepository(
     }
 
     suspend fun updateProfileSettings(updates: Map<String, Any>): Result<Unit> {
-        var path = "users/${auth.currentUser?.uid ?: "unauthenticated"}"
+        var path = "users/session"
         return try {
             val uid = requireUserId()
             val ref = userDoc(uid)
@@ -284,10 +302,11 @@ class TaraqqubRepository(
             val allowedKeys = setOf(
                 "displayName", "tiktokUsername", "developerTiktokUrl",
                 "wssBridgeUrl", "showAvatars", "autoAdvanceQueue",
-                "smartArabicMatch", "privacyMaskInQueue"
+                "smartArabicMatch", "equivalentDigits", "equivalentCommas", "privacyMaskInQueue"
             )
             val safeUpdates = updates.filterKeys { it in allowedKeys }.toMutableMap()
             safeUpdates["updatedAt"] = FieldValue.serverTimestamp()
+            requireUserId()
             ref.update(safeUpdates).await()
             Result.success(Unit)
         } catch (e: CancellationException) {
@@ -319,6 +338,7 @@ class TaraqqubRepository(
             val plan = QueueSlotAllocator.migrateLegacyItems(legacyIds) { legacyId ->
                 val legacyRef = queueCollection(uid).document(legacyId)
                 db.runTransaction { tx ->
+                    requireUserId()
                     // All reads MUST happen before any writes inside a Firestore transaction
                     val slotSnaps = readAllSlots(tx, uid)
                     val legacySnap = tx.get(legacyRef)
@@ -406,7 +426,7 @@ class TaraqqubRepository(
         answers: List<String>,
         smartArabic: Boolean
     ): Result<String> {
-        var path = "users/${auth.currentUser?.uid ?: "unauthenticated"}/answer_queue"
+        var path = "users/session/answer_queue"
         return try {
             val uid = requireUserId()
             require(orderIndex in 0 until QueueSlotAllocator.MAX_SLOTS) { "الحد الأقصى للطابور هو 40 إجابة" }
@@ -435,6 +455,7 @@ class TaraqqubRepository(
             val legacyRefs = survivingLegacyIds.map { queueCollection(uid).document(it) }
 
             val allocatedDocId = db.runTransaction { tx ->
+                    requireUserId()
                 val slotSnaps = readAllSlots(tx, uid)
                 val legacySnaps = legacyRefs.map { tx.get(it) }
 
@@ -515,7 +536,7 @@ class TaraqqubRepository(
         replaceExisting: Boolean,
         smartArabic: Boolean
     ): Result<Int> {
-        var path = "users/${auth.currentUser?.uid ?: "unauthenticated"}/answer_queue"
+        var path = "users/session/answer_queue"
         return try {
             val uid = requireUserId()
             require(entries.isNotEmpty()) { "أدخل كلمة واحدة على الأقل" }
@@ -539,6 +560,7 @@ class TaraqqubRepository(
                 val toWrite = cleanedEntries.take(QueueSlotAllocator.MAX_SLOTS)
 
                 val writtenCount = db.runTransaction { tx ->
+                    requireUserId()
                     val slotSnaps = readAllSlots(tx, uid)
                     val legacySnaps = legacyRefs.map { tx.get(it) }
 
@@ -602,6 +624,7 @@ class TaraqqubRepository(
                 val legacyRefs = survivingLegacyIds.map { queueCollection(uid).document(it) }
 
                 val createdCount = db.runTransaction { tx ->
+                    requireUserId()
                     val slotSnaps = readAllSlots(tx, uid)
                     val legacySnaps = legacyRefs.map { tx.get(it) }
 
@@ -701,6 +724,7 @@ class TaraqqubRepository(
             if (orderIndex != null) {
                 require(orderIndex in 0 until QueueSlotAllocator.MAX_SLOTS) { "الترتيب خارج النطاق المسموح (0..39)" }
                 db.runTransaction { tx ->
+                    requireUserId()
                     val slotSnaps = readAllSlots(tx, uid)
                     val targetSnap = slotSnaps.firstOrNull { it.id == itemId } ?: tx.get(docRef)
                     if (!targetSnap.exists()) {
@@ -725,6 +749,7 @@ class TaraqqubRepository(
                 // Single-document conditional transaction prevents stale REVEALED/COMPLETED/ACTIVE writes
                 // if the slot was replaced remotely between capturing identity and committing.
                 db.runTransaction { tx ->
+                    requireUserId()
                     val targetSnap = tx.get(docRef)
                     if (!targetSnap.exists()) {
                         throw IllegalStateException("العنصر المطلوب تعديله غير موجود")
@@ -737,6 +762,7 @@ class TaraqqubRepository(
                 }.await()
             } else {
                 // Status/label/answer edits preserve itemInstanceId and createdAt without 40 extra slot reads
+                requireUserId()
                 docRef.update(updates).await()
             }
             Result.success(Unit)
@@ -754,7 +780,7 @@ class TaraqqubRepository(
         firstNewIndex: Int = second.orderIndex.toInt().coerceIn(0, 39),
         secondNewIndex: Int = first.orderIndex.toInt().coerceIn(0, 39)
     ): Result<Unit> {
-        var path = "users/${auth.currentUser?.uid ?: "unauthenticated"}/answer_queue"
+        var path = "users/session/answer_queue"
         return try {
             val uid = requireUserId()
             require(first.id.isNotBlank() && second.id.isNotBlank() && first.id != second.id) {
@@ -769,6 +795,7 @@ class TaraqqubRepository(
             val secondRef = queueCollection(uid).document(second.id)
 
             db.runTransaction { tx ->
+                    requireUserId()
                 val slotSnaps = readAllSlots(tx, uid)
                 val firstSnap = slotSnaps.firstOrNull { it.id == first.id } ?: tx.get(firstRef)
                 val secondSnap = slotSnaps.firstOrNull { it.id == second.id } ?: tx.get(secondRef)
@@ -822,11 +849,12 @@ class TaraqqubRepository(
     }
 
     suspend fun deleteQueueItem(itemId: String): Result<Unit> {
-        var path = "users/${auth.currentUser?.uid ?: "unauthenticated"}/answer_queue/$itemId"
+        var path = "users/session/answer_queue/$itemId"
         return try {
             val uid = requireUserId()
             val docRef = queueCollection(uid).document(itemId)
             path = docRef.path
+            requireUserId()
             docRef.delete().await()
             Result.success(Unit)
         } catch (e: CancellationException) {
@@ -844,9 +872,11 @@ class TaraqqubRepository(
         totalParticipants: Int,
         winners: List<MatchedWinner>,
         mode: RoundMode,
-        roundId: String? = null
+        roundId: String? = null,
+        completedItem: QueueItem? = null,
+        nextItem: QueueItem? = null
     ): Result<Unit> {
-        var path = "users/${auth.currentUser?.uid ?: "unauthenticated"}/rounds"
+        var path = "users/session/rounds"
         return try {
             val uid = requireUserId()
             val safeRoundId = roundId?.trim()?.takeIf { it.isNotEmpty() }?.let { raw ->
@@ -888,13 +918,37 @@ class TaraqqubRepository(
                 // Idempotent create inside transaction: retries after transient errors or partial status failures
                 // never duplicate a round record and stay compatible with immutable rounds rules.
                 db.runTransaction { tx ->
+                    requireUserId()
                     val existing = tx.get(docRef)
-                    if (!existing.exists()) {
+                    if (existing.exists()) {
+                        // An ambiguous retry may only confirm the same immutable payload.
+                        check(payload.filterKeys { it != "createdAt" }.all { (key, value) ->
+                            existing.get(key) == value
+                        }) { "Round ID already contains a different result" }
+                    } else {
+                        val completedRef = completedItem?.let { queueCollection(uid).document(it.id) }
+                        val nextRef = nextItem?.let { queueCollection(uid).document(it.id) }
+                        fun verify(item: QueueItem, snap: com.google.firebase.firestore.DocumentSnapshot) {
+                            check(snap.exists() && snap.getString("itemInstanceId").orEmpty().trim() == item.itemInstanceId.trim() &&
+                                snap.get("answers") == item.answers && snap.getString("promptLabel").orEmpty() == item.promptLabel) {
+                                "Question changed before completion"
+                            }
+                            if (mode == RoundMode.LIVE) check(snap.getString("status") != QueueItemStatus.COMPLETED.name) { "Question already completed" }
+                        }
+                        if (completedItem != null && completedRef != null) verify(completedItem, tx.get(completedRef))
+                        if (nextItem != null && nextRef != null) {
+                            check(nextRef != completedRef)
+                            verify(nextItem, tx.get(nextRef))
+                        }
+                        requireUserId()
                         tx.set(docRef, payload)
+                        if (mode == RoundMode.LIVE && completedRef != null) tx.update(completedRef, mapOf("status" to QueueItemStatus.COMPLETED.name, "updatedAt" to FieldValue.serverTimestamp()))
+                        if (mode == RoundMode.LIVE && nextRef != null) tx.update(nextRef, mapOf("status" to QueueItemStatus.ACTIVE.name, "updatedAt" to FieldValue.serverTimestamp()))
                     }
                     Unit
                 }.await()
             } else {
+                requireUserId()
                 docRef.set(payload).await()
             }
             pruneExpiredRounds()
@@ -911,7 +965,7 @@ class TaraqqubRepository(
      * Deletes round history entries older than 30 minutes (ROUND_TTL_MS) from Firestore.
      */
     suspend fun pruneExpiredRounds(): Result<Int> {
-        var path = "users/${auth.currentUser?.uid ?: "unauthenticated"}/rounds"
+        var path = "users/session/rounds"
         return try {
             val uid = requireUserId()
             val cutoffTimestamp = com.google.firebase.Timestamp(
@@ -925,6 +979,7 @@ class TaraqqubRepository(
             expiredSnap.documents.chunked(400).forEach { chunk ->
                 val batch = db.batch()
                 chunk.forEach { batch.delete(it.reference) }
+                requireUserId()
                 batch.commit().await()
             }
             Result.success(expiredSnap.size())
@@ -937,11 +992,12 @@ class TaraqqubRepository(
     }
 
     suspend fun deleteRound(roundId: String): Result<Unit> {
-        var path = "users/${auth.currentUser?.uid ?: "unauthenticated"}/rounds/$roundId"
+        var path = "users/session/rounds/$roundId"
         return try {
             val uid = requireUserId()
             val docRef = roundsCollection(uid).document(roundId)
             path = docRef.path
+            requireUserId()
             docRef.delete().await()
             Result.success(Unit)
         } catch (e: CancellationException) {
@@ -961,18 +1017,20 @@ class TaraqqubRepository(
      * (required for Google Play user data deletion compliance).
      */
     suspend fun deleteAllUserData(): Result<Unit> {
-        var path = "users/${auth.currentUser?.uid ?: "unauthenticated"}"
+        var path = "users/session"
         return try {
             val uid = requireUserId()
-            val queueSnap = queueCollection(uid).get().await()
-            val roundsSnap = roundsCollection(uid).get().await()
+            val queueSnap = queueCollection(uid).get(com.google.firebase.firestore.Source.SERVER).await()
+            val roundsSnap = roundsCollection(uid).get(com.google.firebase.firestore.Source.SERVER).await()
             val docsToDelete = queueSnap.documents + roundsSnap.documents
             docsToDelete.chunked(400).forEach { chunk ->
                 val batch = db.batch()
                 chunk.forEach { batch.delete(it.reference) }
+                requireUserId()
                 batch.commit().await()
             }
             path = userDoc(uid).path
+            requireUserId()
             userDoc(uid).delete().await()
             Result.success(Unit)
         } catch (e: CancellationException) {

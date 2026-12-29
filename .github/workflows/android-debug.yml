@@ -5,8 +5,36 @@ on:
   push:
     branches: [ main, master ]
 
+permissions:
+  contents: read
+
 jobs:
+  firestore-rules:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verify server security policy and callable authorization
+        run: |
+          node --check functions/index.js
+          node --test functions/*.test.js
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+      - name: Install test dependencies and run local demo rules
+        run: |
+          if [ ! -f package-lock.json ]; then
+            echo "Generate and review package-lock.json before allowing an APK artifact."
+            exit 1
+          fi
+          npm ci --ignore-scripts
+          npm run test:rules
+
   build:
+    needs: firestore-rules
     runs-on: ubuntu-latest
 
     steps:
@@ -30,8 +58,29 @@ jobs:
       - name: Grant execute permission for gradlew
         run: chmod +x gradlew
 
-      - name: Build Debug APK
-        run: ./gradlew assembleDebug --stacktrace
+      - name: Prepare debug-only signing and Firebase client configuration
+        env:
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+        run: |
+          if [ ! -f debug.keystore ]; then
+            keytool -genkeypair -keystore debug.keystore -storepass android -keypass android -alias androiddebugkey -dname "CN=Android Debug,O=Android,C=US" -keyalg RSA -validity 10000 >/dev/null 2>&1
+          fi
+          if [ -n "$GOOGLE_SERVICES_JSON" ]; then
+            printf '%s' "$GOOGLE_SERVICES_JSON" > app/google-services.json
+          fi
+          if [ ! -f app/google-services.json ]; then
+            echo "Firebase client config is required; configure GOOGLE_SERVICES_JSON for CI."
+            exit 1
+          fi
+
+      - name: Scan tracked files for private credentials
+        run: python3 scripts/check_secrets.py
+
+      - name: Verify Firebase project, Android application and database routing
+        run: python3 scripts/check_firebase_config.py
+
+      - name: Test, lint and build Debug APK
+        run: ./gradlew testDebugUnitTest lintDebug assembleDebug
 
       - name: Upload Debug APK
         uses: actions/upload-artifact@v4

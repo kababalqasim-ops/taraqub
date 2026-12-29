@@ -43,7 +43,7 @@ import java.util.UUID
  * enforcing the exact project firestore.rules.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36])
+@Config(sdk = [34], application = android.app.Application::class)
 class TaraqqubRepositoryEmulatorTest {
 
     private companion object {
@@ -103,6 +103,7 @@ class TaraqqubRepositoryEmulatorTest {
         app = FirebaseApp.getApps(context).firstOrNull { it.name == FirebaseApp.DEFAULT_APP_NAME }
             ?: FirebaseApp.initializeApp(context, options)
 
+        check(app.options.projectId == PROJECT_ID) { "Refusing to run integration tests against a non-demo Firebase project" }
         auth = FirebaseAuth.getInstance(app)
         db = FirebaseFirestore.getInstance(app)
         if (emulatorsConfiguredForApp != app.name) {
@@ -493,5 +494,29 @@ class TaraqqubRepositoryEmulatorTest {
         assertEquals(listOf("القاهرة"), afterSnap.get("answers"))
         assertEquals("WAITING", afterSnap.getString("status"))
         assertEquals(newInstance, afterSnap.getString("itemInstanceId"))
+    }
+    @Test
+    fun completedLiveRoundAndQueueTransitionAreAtomicAndRetrySafe() = runBlocking {
+        repository.addQueueItem(0, "First", listOf("answer"), true).getOrThrow()
+        repository.addQueueItem(1, "Second", listOf("next"), true).getOrThrow()
+        val user = db.collection("users").document(uid)
+        val queue = user.collection("answer_queue")
+        val first = queue.document("slot_0").get().await().toObject(com.example.data.model.QueueItem::class.java)!!
+        val next = queue.document("slot_1").get().await().toObject(com.example.data.model.QueueItem::class.java)!!
+        val roundId = java.util.UUID.randomUUID().toString()
+        suspend fun save(id: String, completed: com.example.data.model.QueueItem, count: Int) =
+            repository.saveCompletedRound("First", "", "host", count, emptyList(),
+                com.example.data.model.RoundMode.LIVE, id, completed, next)
+        val staleResult = save(java.util.UUID.randomUUID().toString(), first.copy(itemInstanceId="stale"), 1)
+        assertTrue(staleResult.isFailure)
+        assertEquals(0, user.collection("rounds").get().await().size())
+        assertEquals(QueueItemStatus.WAITING.name, queue.document("slot_0").get().await().getString("status"))
+        assertTrue(save(roundId, first, 1).isSuccess)
+        assertTrue(save(roundId, first, 1).isSuccess)
+        assertTrue(save(roundId, first, 2).isFailure)
+        assertTrue(save(java.util.UUID.randomUUID().toString(), first, 1).isFailure)
+        assertEquals(1, user.collection("rounds").get().await().size())
+        assertEquals(QueueItemStatus.COMPLETED.name, queue.document("slot_0").get().await().getString("status"))
+        assertEquals(QueueItemStatus.ACTIVE.name, queue.document("slot_1").get().await().getString("status"))
     }
 }
