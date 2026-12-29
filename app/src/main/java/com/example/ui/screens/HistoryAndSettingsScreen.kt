@@ -16,14 +16,18 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.AlternateEmail
 import androidx.compose.material.icons.filled.Bolt
@@ -65,11 +69,16 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
@@ -94,24 +103,7 @@ import com.example.ui.components.RankNumberBadge
 import com.example.ui.components.SupportCenterSheet
 import com.example.ui.components.TaraqqubTactileButton
 import com.example.ui.components.formatDeltaSeconds
-import com.example.ui.theme.AlabasterCanvas
-import com.example.ui.theme.CamelGold
-import com.example.ui.theme.CamelGoldDeep
-import com.example.ui.theme.CamelGoldSoft
-import com.example.ui.theme.DividerSand
-import com.example.ui.theme.EspressoInk
-import com.example.ui.theme.LiveCrimson
-import com.example.ui.theme.LiveCrimsonSoft
-import com.example.ui.theme.OchreSoft
-import com.example.ui.theme.OchreWarning
-import com.example.ui.theme.OnEmerald
-import com.example.ui.theme.PalmEmerald
-import com.example.ui.theme.PalmEmeraldSoft
-import com.example.ui.theme.ReadexProFont
-import com.example.ui.theme.SandBorder
-import com.example.ui.theme.SandstoneMuted
-import com.example.ui.theme.SurfaceIvory
-import com.example.ui.theme.UmberSecondary
+import com.example.ui.theme.TabularNumericStyle
 import kotlinx.coroutines.delay
 
 @Composable
@@ -123,7 +115,7 @@ fun HistoryScreen(
     modifier: Modifier = Modifier
 ) {
     val colors = MaterialTheme.colorScheme
-    // Live ticker so expired rounds (>30 min) disappear immediately even while screen stays open
+    val listState = rememberLazyListState()
     var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) {
         while (true) {
@@ -140,57 +132,59 @@ fun HistoryScreen(
         }
     }
     val analytics = remember(visibleRounds) { RoundAnalytics.compute(visibleRounds, limit = 5) }
-    var showAnalytics by remember { mutableStateOf(false) }
+    var showAnalytics by rememberSaveable { mutableStateOf(false) }
 
     LazyColumn(
+        state = listState,
         modifier = modifier
             .fillMaxSize()
             .background(colors.background)
             .statusBarsPadding(),
-        contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 12.dp, bottom = 104.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 14.dp, bottom = 108.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        item {
-            Text(
-                text = "سجل الأسئلة",
-                style = MaterialTheme.typography.displaySmall,
-                color = colors.onBackground
-            )
-        }
-
-        item {
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(16.dp),
-                color = SurfaceIvory,
-                border = BorderStroke(1.dp, SandBorder)
+        item(key = "history_header", contentType = "header") {
+            Column(
+                modifier = Modifier
+                    .widthIn(max = 680.dp)
+                    .fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
+                Text(
+                    text = "سجل الأسئلة",
+                    style = MaterialTheme.typography.displaySmall,
+                    color = colors.onBackground
+                )
+
+                // Segmented tab control (Spliced flat track)
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(colors.surfaceVariant)
                         .padding(4.dp),
                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     val tabs = listOf(false to "السجل", true to "التحليلات")
                     tabs.forEach { (isAnalyticsTab, label) ->
-                        val selected = showAnalytics == isAnalyticsTab
+                        val isSelected = showAnalytics == isAnalyticsTab
                         Box(
                             modifier = Modifier
                                 .weight(1f)
-                                .background(
-                                    if (selected) PalmEmerald else Color.Transparent,
-                                    RoundedCornerShape(12.dp)
-                                )
+                                .heightIn(min = 48.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(if (isSelected) colors.surface else Color.Transparent)
                                 .clickable { showAnalytics = isAnalyticsTab }
-                                .padding(vertical = 11.dp)
+                                .semantics { selected = isSelected }
                                 .testTag(if (isAnalyticsTab) "history_tab_analytics" else "history_tab_list"),
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
                                 text = label,
                                 style = MaterialTheme.typography.labelLarge,
-                                color = if (selected) OnEmerald else UmberSecondary,
-                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                                color = if (isSelected) colors.primary else colors.onSurfaceVariant,
+                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
                             )
                         }
                     }
@@ -199,30 +193,28 @@ fun HistoryScreen(
         }
 
         if (isLoading && visibleRounds.isEmpty()) {
-            item {
-                Surface(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(22.dp),
-                    color = colors.surface,
-                    border = BorderStroke(1.dp, colors.outline)
+            item(key = "history_loading", contentType = "state") {
+                Column(
+                    modifier = Modifier
+                        .widthIn(max = 680.dp)
+                        .fillMaxWidth()
+                        .padding(vertical = 40.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Column(
-                        modifier = Modifier.padding(28.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        CircularProgressIndicator(color = colors.primary)
-                        Text("جارٍ تحميل سجل الأسئلة...", style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
-                    }
+                    CircularProgressIndicator(color = colors.primary)
+                    Text("جارٍ تحميل سجل الأسئلة...", style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
                 }
             }
         } else if (!errorMessage.isNullOrBlank() && visibleRounds.isEmpty()) {
-            item {
+            item(key = "history_error", contentType = "state") {
                 Surface(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(22.dp),
+                    modifier = Modifier
+                        .widthIn(max = 680.dp)
+                        .fillMaxWidth(),
+                    shape = RoundedCornerShape(18.dp),
                     color = colors.errorContainer,
-                    border = BorderStroke(1.dp, colors.error.copy(alpha = 0.35f))
+                    border = BorderStroke(1.dp, colors.error.copy(alpha = 0.30f))
                 ) {
                     Column(
                         modifier = Modifier.padding(24.dp),
@@ -236,51 +228,37 @@ fun HistoryScreen(
             }
         } else if (showAnalytics) {
             if (analytics.isEmpty) {
-                item {
-                    Surface(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(22.dp),
-                        color = colors.surface,
-                        border = BorderStroke(1.dp, colors.outline)
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(28.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Icon(Icons.Filled.EmojiEvents, contentDescription = null, tint = CamelGold, modifier = Modifier.size(36.dp))
-                            Text("لا توجد بيانات بعد", style = MaterialTheme.typography.titleLarge, color = colors.onSurface)
-                        }
-                    }
+                item(key = "analytics_empty", contentType = "state") {
+                    EmptyHistoryPlaceholder(
+                        icon = Icons.Filled.EmojiEvents,
+                        title = "لا توجد بيانات بعد",
+                        subtitle = "ستظهر هنا إحصاءات أكثر المشاركين إجابةً وأسرع الإجابات.",
+                        modifier = Modifier.widthIn(max = 680.dp)
+                    )
                 }
             } else {
-                item {
-                    TopAnswerersCard(stats = analytics.topAnswerers)
+                item(key = "top_answerers", contentType = "analytics") {
+                    TopAnswerersCard(stats = analytics.topAnswerers, modifier = Modifier.widthIn(max = 680.dp))
                 }
-                item {
-                    FastestAnswersCard(stats = analytics.fastestAnswers)
+                item(key = "fastest_answers", contentType = "analytics") {
+                    FastestAnswersCard(stats = analytics.fastestAnswers, modifier = Modifier.widthIn(max = 680.dp))
                 }
             }
         } else if (visibleRounds.isEmpty()) {
-            item {
-                Surface(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(22.dp),
-                    color = SurfaceIvory,
-                    border = BorderStroke(1.dp, SandBorder)
-                ) {
-                    Column(
-                        modifier = Modifier.padding(28.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Icon(Icons.Filled.History, contentDescription = null, tint = CamelGold, modifier = Modifier.size(36.dp))
-                        Text("لا توجد أسئلة محفوظة", style = MaterialTheme.typography.titleLarge, color = EspressoInk)
-                    }
-                }
+            item(key = "history_empty", contentType = "state") {
+                EmptyHistoryPlaceholder(
+                    icon = Icons.Filled.History,
+                    title = "لا توجد أسئلة محفوظة",
+                    subtitle = "تُحفظ نتائج آخر 30 دقيقة فقط لحماية خصوصية البث.",
+                    modifier = Modifier.widthIn(max = 680.dp)
+                )
             }
         } else {
-            items(visibleRounds, key = { it.id }) { round ->
+            items(
+                items = visibleRounds,
+                key = { it.id },
+                contentType = { "round_history" }
+            ) { round ->
                 val isSim = round.parsedMode == RoundMode.SIMULATION
                 val winners = round.parsedWinners()
                 val createdMs = round.createdAt?.toDate()?.time ?: nowMs
@@ -289,51 +267,43 @@ fun HistoryScreen(
 
                 Surface(
                     modifier = Modifier
+                        .widthIn(max = 680.dp)
                         .fillMaxWidth()
                         .animateItem(),
-                    shape = RoundedCornerShape(20.dp),
-                    color = SurfaceIvory,
-                    border = BorderStroke(1.dp, SandBorder)
+                    shape = RoundedCornerShape(18.dp),
+                    color = colors.surface,
+                    border = BorderStroke(1.dp, colors.outlineVariant)
                 ) {
                     Column(
                         modifier = Modifier.padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(round.promptLabel.ifBlank { "سؤال مكتمل" }, style = MaterialTheme.typography.titleMedium, color = EspressoInk)
+                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 Text(
-                                    text = "$remainingMinutes دقيقة متبقية",
+                                    text = round.promptLabel.ifBlank { "سؤال مكتمل" },
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = colors.onSurface
+                                )
+                                Text(
+                                    text = "${if (isSim) "محاكاة" else "مباشر"}  ·  متبقٍ $remainingMinutes د",
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = SandstoneMuted
+                                    color = if (isSim) colors.tertiary else colors.onSurfaceVariant
                                 )
                             }
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Surface(
-                                    shape = CircleShape,
-                                    color = if (isSim) OchreSoft else LiveCrimsonSoft
-                                ) {
-                                    Text(
-                                        text = if (isSim) "تجربة" else "مباشر",
-                                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = if (isSim) OchreWarning else LiveCrimson
-                                    )
-                                }
-                                IconButton(onClick = { onDeleteRound(round.id) }) {
-                                    Icon(Icons.Filled.DeleteOutline, contentDescription = "حذف السؤال", tint = SandstoneMuted)
-                                }
+                            IconButton(onClick = { onDeleteRound(round.id) }, modifier = Modifier.size(48.dp)) {
+                                Icon(Icons.Filled.DeleteOutline, contentDescription = "حذف السؤال", tint = colors.onSurfaceVariant)
                             }
                         }
 
-                        HorizontalDivider(color = DividerSand)
+                        HorizontalDivider(color = colors.outlineVariant)
 
                         if (winners.isEmpty()) {
-                            Text("لم يُسجّل فائزون", style = MaterialTheme.typography.bodySmall, color = SandstoneMuted)
+                            Text("لم يُسجّل فائزون", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
                         } else {
                             winners.take(5).forEach { w ->
                                 Row(
@@ -343,35 +313,26 @@ fun HistoryScreen(
                                 ) {
                                     Row(
                                         verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                                         modifier = Modifier.weight(1f)
                                     ) {
-                                        Icon(
-                                            imageVector = Icons.Filled.EmojiEvents,
-                                            contentDescription = null,
-                                            tint = if (w.rank == 1L) CamelGold else PalmEmerald,
-                                            modifier = Modifier.size(16.dp)
-                                        )
                                         Text(
                                             text = "#${w.rank}",
-                                            style = MaterialTheme.typography.bodySmall.copy(textDirection = TextDirection.Ltr),
-                                            color = EspressoInk,
-                                            fontWeight = FontWeight.Bold
+                                            style = TabularNumericStyle.copy(textDirection = TextDirection.Ltr),
+                                            color = if (w.rank == 1L) colors.secondary else colors.primary
                                         )
                                         Text(
                                             text = "@${w.username.trimStart('@')}",
-                                            style = MaterialTheme.typography.bodySmall.copy(textDirection = TextDirection.Ltr),
-                                            color = EspressoInk,
+                                            style = MaterialTheme.typography.bodyMedium.copy(textDirection = TextDirection.Ltr),
+                                            color = colors.onSurface,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
                                         )
                                     }
                                     Text(
                                         text = formatDeltaSeconds(w.deltaMs),
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = CamelGoldDeep,
-                                        fontFamily = ReadexProFont,
-                                        fontWeight = FontWeight.Bold
+                                        style = TabularNumericStyle,
+                                        color = if (w.rank == 1L) colors.secondary else colors.onSurfaceVariant
                                     )
                                 }
                             }
@@ -384,14 +345,44 @@ fun HistoryScreen(
 }
 
 @Composable
-private fun TopAnswerersCard(stats: List<TopAnswererStat>) {
+private fun EmptyHistoryPlaceholder(
+    icon: ImageVector,
+    title: String,
+    subtitle: String,
+    modifier: Modifier = Modifier
+) {
+    val colors = MaterialTheme.colorScheme
     Surface(
-        modifier = Modifier
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(20.dp),
+        color = colors.surface,
+        border = BorderStroke(1.dp, colors.outlineVariant)
+    ) {
+        Column(
+            modifier = Modifier.padding(28.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Icon(icon, contentDescription = null, tint = colors.secondary, modifier = Modifier.size(32.dp))
+            Text(title, style = MaterialTheme.typography.titleLarge, color = colors.onSurface)
+            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+        }
+    }
+}
+
+@Composable
+private fun TopAnswerersCard(
+    stats: List<TopAnswererStat>,
+    modifier: Modifier = Modifier
+) {
+    val colors = MaterialTheme.colorScheme
+    Surface(
+        modifier = modifier
             .fillMaxWidth()
             .testTag("analytics_top_answerers_card"),
-        shape = RoundedCornerShape(22.dp),
-        color = SurfaceIvory,
-        border = BorderStroke(1.dp, SandBorder)
+        shape = RoundedCornerShape(20.dp),
+        color = colors.surface,
+        border = BorderStroke(1.dp, colors.outlineVariant)
     ) {
         Column(
             modifier = Modifier.padding(16.dp),
@@ -401,18 +392,11 @@ private fun TopAnswerersCard(stats: List<TopAnswererStat>) {
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(34.dp)
-                        .background(CamelGoldSoft, CircleShape),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(Icons.Filled.EmojiEvents, contentDescription = null, tint = CamelGoldDeep, modifier = Modifier.size(18.dp))
-                }
-                Text("أكثر 5 إجابةً", style = MaterialTheme.typography.titleLarge, color = EspressoInk)
+                Icon(Icons.Filled.EmojiEvents, contentDescription = null, tint = colors.secondary, modifier = Modifier.size(20.dp))
+                Text("أكثر 5 إجابةً", style = MaterialTheme.typography.titleLarge, color = colors.onSurface)
             }
 
-            HorizontalDivider(color = DividerSand)
+            HorizontalDivider(color = colors.outlineVariant)
 
             stats.forEachIndexed { idx, stat ->
                 Row(
@@ -424,27 +408,19 @@ private fun TopAnswerersCard(stats: List<TopAnswererStat>) {
                     Text(
                         text = "@${stat.username.trimStart('@')}",
                         style = MaterialTheme.typography.titleMedium.copy(textDirection = TextDirection.Ltr),
-                        color = EspressoInk,
+                        color = colors.onSurface,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f)
                     )
-                    Surface(
-                        shape = CircleShape,
-                        color = if (stat.rank == 1) CamelGoldSoft else PalmEmeraldSoft
-                    ) {
-                        Text(
-                            text = "${stat.correctCount} إجابة",
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = if (stat.rank == 1) CamelGoldDeep else PalmEmerald,
-                            fontFamily = ReadexProFont,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
+                    Text(
+                        text = "${stat.correctCount} إجابة",
+                        style = TabularNumericStyle,
+                        color = if (stat.rank == 1) colors.secondary else colors.primary
+                    )
                 }
                 if (idx < stats.lastIndex) {
-                    HorizontalDivider(color = DividerSand.copy(alpha = 0.65f))
+                    HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.7f))
                 }
             }
         }
@@ -452,14 +428,18 @@ private fun TopAnswerersCard(stats: List<TopAnswererStat>) {
 }
 
 @Composable
-private fun FastestAnswersCard(stats: List<FastestAnswerStat>) {
+private fun FastestAnswersCard(
+    stats: List<FastestAnswerStat>,
+    modifier: Modifier = Modifier
+) {
+    val colors = MaterialTheme.colorScheme
     Surface(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .testTag("analytics_fastest_card"),
-        shape = RoundedCornerShape(22.dp),
-        color = SurfaceIvory,
-        border = BorderStroke(1.dp, SandBorder)
+        shape = RoundedCornerShape(20.dp),
+        color = colors.surface,
+        border = BorderStroke(1.dp, colors.outlineVariant)
     ) {
         Column(
             modifier = Modifier.padding(16.dp),
@@ -469,18 +449,11 @@ private fun FastestAnswersCard(stats: List<FastestAnswerStat>) {
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(34.dp)
-                        .background(PalmEmeraldSoft, CircleShape),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(Icons.Filled.Speed, contentDescription = null, tint = PalmEmerald, modifier = Modifier.size(18.dp))
-                }
-                Text("أسرع 5", style = MaterialTheme.typography.titleLarge, color = EspressoInk)
+                Icon(Icons.Filled.Speed, contentDescription = null, tint = colors.primary, modifier = Modifier.size(20.dp))
+                Text("أسرع 5 إجابات", style = MaterialTheme.typography.titleLarge, color = colors.onSurface)
             }
 
-            HorizontalDivider(color = DividerSand)
+            HorizontalDivider(color = colors.outlineVariant)
 
             stats.forEachIndexed { idx, stat ->
                 Row(
@@ -493,34 +466,26 @@ private fun FastestAnswersCard(stats: List<FastestAnswerStat>) {
                         Text(
                             text = "@${stat.username.trimStart('@')}",
                             style = MaterialTheme.typography.titleMedium.copy(textDirection = TextDirection.Ltr),
-                            color = EspressoInk,
+                            color = colors.onSurface,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
                             text = stat.questionLabel,
                             style = MaterialTheme.typography.bodySmall,
-                            color = SandstoneMuted,
+                            color = colors.onSurfaceVariant,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                     }
-                    Surface(
-                        shape = CircleShape,
-                        color = if (stat.rank == 1) CamelGoldSoft else PalmEmeraldSoft
-                    ) {
-                        Text(
-                            text = formatDeltaSeconds(stat.deltaMs),
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = if (stat.rank == 1) CamelGoldDeep else PalmEmerald,
-                            fontFamily = ReadexProFont,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
+                    Text(
+                        text = formatDeltaSeconds(stat.deltaMs),
+                        style = TabularNumericStyle,
+                        color = if (stat.rank == 1) colors.secondary else colors.primary
+                    )
                 }
                 if (idx < stats.lastIndex) {
-                    HorizontalDivider(color = DividerSand.copy(alpha = 0.65f))
+                    HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.7f))
                 }
             }
         }
@@ -528,11 +493,9 @@ private fun FastestAnswersCard(stats: List<FastestAnswerStat>) {
 }
 
 /**
- * Broadcast-safe Settings Screen:
- * - Visible area contains ONLY shareable display preferences, automatic multi-server status,
- *   and the featured Iraqi developer card with artwork.
- * - ALL personal/sensitive data (email, TikTok handle, relays, API key, sign out, delete data)
- *   is kept strictly hidden inside a collapsed expandable tab by default.
+ * Settings as a clean vertical index of tasks separated by fine horizontal dividers (DESIGN.md).
+ * One tap reveals each category — zero nested boxes-within-boxes, full light/dark parity,
+ * and sensitive account data collapsed by default for broadcast safety.
  */
 @Composable
 fun SettingsScreen(
@@ -559,22 +522,27 @@ fun SettingsScreen(
     modifier: Modifier = Modifier
 ) {
     val colors = MaterialTheme.colorScheme
+    val listState = rememberLazyListState()
+
     var tiktokDraft by remember(profile.tiktokUsername) { mutableStateOf(profile.tiktokUsername) }
     var wssUrlDraft by remember(profile.wssBridgeUrl) { mutableStateOf(profile.wssBridgeUrl) }
     var apiKeyDraft by remember(initialApiKey) { mutableStateOf(initialApiKey) }
     var showApiKey by remember { mutableStateOf(false) }
-    var showMatchingLabTab by remember { mutableStateOf(false) }
-    var showTestsTab by remember { mutableStateOf(false) }
-    var showPrivateTab by remember { mutableStateOf(false) }
-    var showServerTab by remember { mutableStateOf(false) }
+
+    var showMatchingLabTab by rememberSaveable { mutableStateOf(false) }
+    var showTestsTab by rememberSaveable { mutableStateOf(false) }
+    var showPrivateTab by rememberSaveable { mutableStateOf(false) }
+    var showServerTab by rememberSaveable { mutableStateOf(false) }
     var showDeleteConfirm by remember { mutableStateOf(false) }
-    var activeLegalDoc by remember { mutableStateOf<LegalDocumentType?>(null) }
-    var showSupportSheet by remember { mutableStateOf(false) }
+    var activeLegalDoc by rememberSaveable { mutableStateOf<LegalDocumentType?>(null) }
+    var showSupportSheet by rememberSaveable { mutableStateOf(false) }
+
     var ignoredWordsDraft by remember(matchingOptions.ignoredWords) {
         mutableStateOf(matchingOptions.ignoredWords.joinToString("، "))
     }
-    var testerAnswerDraft by remember { mutableStateOf("بغداد | مدينة بغداد") }
-    var testerCommentDraft by remember { mutableStateOf("الجواب: بغدااااد!") }
+    var testerAnswerDraft by rememberSaveable { mutableStateOf("بغداد | مدينة بغداد") }
+    var testerCommentDraft by rememberSaveable { mutableStateOf("الجواب: بغدااااد!") }
+
     val effectiveTesterOptions = remember(
         profile.smartArabicMatch,
         profile.equivalentDigits,
@@ -595,815 +563,590 @@ fun SettingsScreen(
         ArabicNormalizer.testMatch(variants, testerCommentDraft, effectiveTesterOptions)
     }
 
+    val fieldColors = OutlinedTextFieldDefaults.colors(
+        focusedBorderColor = colors.primary,
+        unfocusedBorderColor = colors.outline,
+        focusedLabelColor = colors.primary,
+        cursorColor = colors.primary
+    )
+
     LazyColumn(
+        state = listState,
         modifier = modifier
             .fillMaxSize()
             .background(colors.background)
+            .imePadding()
             .statusBarsPadding(),
-        contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 12.dp, bottom = 108.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+        contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 14.dp, bottom = 112.dp),
+        verticalArrangement = Arrangement.spacedBy(18.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        item {
-            Text("الإعدادات", style = MaterialTheme.typography.displaySmall, color = colors.onBackground)
-        }
-
-        // Appearance Mode Selector (Light / Dark / System)
-        item {
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(20.dp),
-                color = colors.surface,
-                border = BorderStroke(1.dp, colors.outline)
+        item(key = "settings_header", contentType = "header") {
+            Column(
+                modifier = Modifier
+                    .widthIn(max = 680.dp)
+                    .fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Column(
-                    modifier = Modifier.padding(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                Text("الإعدادات", style = MaterialTheme.typography.displaySmall, color = colors.onBackground)
+
+                // Appearance Mode Selector
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Icon(Icons.Filled.Palette, contentDescription = null, tint = colors.primary, modifier = Modifier.size(20.dp))
-                        Text("مظهر التطبيق", style = MaterialTheme.typography.titleMedium, color = colors.onSurface, fontWeight = FontWeight.Bold)
-                    }
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .background(colors.surfaceVariant, RoundedCornerShape(14.dp))
-                            .padding(4.dp),
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        AppAppearance.entries.forEach { option ->
-                            val selected = option == appearance
-                            Box(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .background(
-                                        if (selected) colors.surface else Color.Transparent,
-                                        RoundedCornerShape(10.dp)
-                                    )
-                                    .clickable { onAppearanceChange(option) }
-                                    .padding(vertical = 10.dp)
-                                    .testTag("appearance_${option.name.lowercase()}"),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = option.label,
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = if (selected) colors.primary else colors.onSurfaceVariant,
-                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
-                                )
-                            }
-                        }
-                    }
+                    Icon(Icons.Filled.Palette, contentDescription = null, tint = colors.primary, modifier = Modifier.size(18.dp))
+                    Text("مظهر التطبيق", style = MaterialTheme.typography.titleSmall, color = colors.onSurfaceVariant)
                 }
-            }
-        }
-
-        // Legal Documents & Support Center
-        item {
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(20.dp),
-                color = colors.surface,
-                border = BorderStroke(1.dp, colors.outline)
-            ) {
-                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Icon(Icons.Filled.Policy, contentDescription = null, tint = colors.primary, modifier = Modifier.size(20.dp))
-                        Text("القانونية والدعم", style = MaterialTheme.typography.titleMedium, color = colors.onSurface, fontWeight = FontWeight.Bold)
-                    }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        LegalDocumentType.entries.forEach { doc ->
-                            TextButton(
-                                onClick = { activeLegalDoc = doc },
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                Text(
-                                    text = when (doc) {
-                                        LegalDocumentType.TERMS -> "الاستخدام"
-                                        LegalDocumentType.PRIVACY -> "الخصوصية"
-                                        LegalDocumentType.RIGHTS -> "الحقوق"
-                                    },
-                                    style = MaterialTheme.typography.labelMedium,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                        }
-                    }
-                    TaraqqubTactileButton(
-                        text = "مركز الدعم والبلاغات",
-                        onClick = { showSupportSheet = true },
-                        leadingIcon = Icons.Filled.SupportAgent,
-                        containerColor = colors.primaryContainer,
-                        contentColor = colors.onPrimaryContainer,
-                        height = 48.dp,
-                        modifier = Modifier.testTag("open_support_center_button")
-                    )
-                }
-            }
-        }
-
-        // Shareable Automatic Multi-Server Speed Card (no URLs or keys shown)
-        item {
-            Surface(
-                shape = RoundedCornerShape(20.dp),
-                color = PalmEmeraldSoft,
-                border = BorderStroke(1.dp, PalmEmerald.copy(alpha = 0.16f))
-            ) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(colors.surfaceVariant)
+                        .padding(4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    AppAppearance.entries.forEach { option ->
+                        val isSelected = option == appearance
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 48.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(if (isSelected) colors.surface else Color.Transparent)
+                                .clickable { onAppearanceChange(option) }
+                                .semantics { selected = isSelected }
+                                .testTag("appearance_${option.name.lowercase()}"),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = option.label,
+                                style = MaterialTheme.typography.labelLarge,
+                                color = if (isSelected) colors.primary else colors.onSurfaceVariant,
+                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // Section 1: Display & Matching Controls (Flat hairline-divided vertical index)
+        item(key = "display_section", contentType = "index_section") {
+            Column(
+                modifier = Modifier
+                    .widthIn(max = 680.dp)
+                    .fillMaxWidth()
+            ) {
+                SettingsSectionHeader("العرض والمطابقة")
+                ToggleRow(
+                    title = "إظهار صور المتابعين",
+                    subtitle = "أوقفها للسرعة القصوى في البثوث المزدحمة",
+                    checked = profile.showAvatars,
+                    onCheckedChange = { onToggleSetting("showAvatars", it) }
+                )
+                HorizontalDivider(color = colors.outlineVariant)
+                ToggleRow(
+                    title = "مطابقة ذكية للعربية",
+                    subtitle = "يتجاهل الهمزات والتشكيل والفرق بين ة وه",
+                    checked = profile.smartArabicMatch,
+                    onCheckedChange = { onToggleSetting("smartArabicMatch", it) }
+                )
+                HorizontalDivider(color = colors.outlineVariant)
+                ToggleRow(
+                    title = "إخفاء الإجابات في الطابور",
+                    subtitle = "يبقي الإجابات مخفية أثناء التجهيز",
+                    checked = profile.privacyMaskInQueue,
+                    onCheckedChange = { onToggleSetting("privacyMaskInQueue", it) }
+                )
+                HorizontalDivider(color = colors.outlineVariant)
+                ToggleRow(
+                    title = "منع تصوير الشاشة",
+                    subtitle = "يمنع لقطات وتسجيل شاشة التطبيق",
+                    checked = screenPrivacyEnabled,
+                    onCheckedChange = onToggleScreenPrivacy
+                )
+                HorizontalDivider(color = colors.outlineVariant)
+                ToggleRow(
+                    title = "الانتقال التلقائي",
+                    subtitle = "يجهّز السؤال التالي بعد الحفظ",
+                    checked = profile.autoAdvanceQueue,
+                    onCheckedChange = { onToggleSetting("autoAdvanceQueue", it) }
+                )
+                HorizontalDivider(color = colors.outlineVariant)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(38.dp)
-                            .background(PalmEmerald, CircleShape),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.Speed,
-                            contentDescription = null,
-                            tint = OnEmerald,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
+                    Icon(Icons.Filled.Speed, contentDescription = null, tint = colors.primary, modifier = Modifier.size(20.dp))
                     Column(modifier = Modifier.weight(1f)) {
+                        Text("اختيار أسرع خادم تلقائياً", style = MaterialTheme.typography.titleMedium, color = colors.onSurface)
                         Text(
-                            text = "اختيار أسرع خادم تلقائياً",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = PalmEmerald
-                        )
-                        Text(
-                            text = "يفحص التطبيق عدة خوادم مشفّرة ويعتمد الأسرع فوراً",
+                            "يفحص التطبيق عدة خوادم مشفّرة ويعتمد الأسرع فوراً",
                             style = MaterialTheme.typography.bodySmall,
-                            color = UmberSecondary
+                            color = colors.onSurfaceVariant
                         )
                     }
-                    Icon(Icons.Filled.CheckCircle, contentDescription = null, tint = PalmEmerald, modifier = Modifier.size(20.dp))
+                    Icon(Icons.Filled.CheckCircle, contentDescription = null, tint = colors.primary, modifier = Modifier.size(20.dp))
                 }
+                HorizontalDivider(color = colors.outlineVariant)
             }
         }
 
-        // Shareable Public Preferences
-        item {
-            Surface(
-                shape = RoundedCornerShape(22.dp),
-                color = SurfaceIvory,
-                border = BorderStroke(1.dp, SandBorder)
-            ) {
-                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("العرض والمطابقة", style = MaterialTheme.typography.titleLarge, color = EspressoInk)
-                    ToggleRow(
-                        title = "إظهار صور المتابعين",
-                        subtitle = "أوقفها للسرعة القصوى في البثوث المزدحمة",
-                        checked = profile.showAvatars,
-                        onCheckedChange = { onToggleSetting("showAvatars", it) }
-                    )
-                    HorizontalDivider(color = DividerSand)
-                    ToggleRow(
-                        title = "مطابقة ذكية للعربية",
-                        subtitle = "يتجاهل الهمزات والتشكيل والفرق بين ة وه",
-                        checked = profile.smartArabicMatch,
-                        onCheckedChange = { onToggleSetting("smartArabicMatch", it) }
-                    )
-                    HorizontalDivider(color = DividerSand)
-                    ToggleRow(
-                        title = "إخفاء الإجابات في الطابور",
-                        subtitle = "يبقي الإجابات مخفية أثناء التجهيز",
-                        checked = profile.privacyMaskInQueue,
-                        onCheckedChange = { onToggleSetting("privacyMaskInQueue", it) }
-                    )
-                    HorizontalDivider(color = DividerSand)
-                    ToggleRow(
-                        title = "منع تصوير الشاشة",
-                        subtitle = "يمنع لقطات وتسجيل شاشة التطبيق",
-                        checked = screenPrivacyEnabled,
-                        onCheckedChange = onToggleScreenPrivacy
-                    )
-                    HorizontalDivider(color = DividerSand)
-                    ToggleRow(
-                        title = "الانتقال التلقائي",
-                        subtitle = "يجهّز السؤال التالي بعد الحفظ",
-                        checked = profile.autoAdvanceQueue,
-                        onCheckedChange = { onToggleSetting("autoAdvanceQueue", it) }
-                    )
-                }
-            }
-        }
-
-        // Collapsible Granular Arabic Matching Rules & Deterministic Rule Tester (closed by default)
-        item {
-            Surface(
+        // Section 2: Expandable Task Index (Advanced Matching, Tests, Private Account)
+        item(key = "collapsible_index", contentType = "index_section") {
+            Column(
                 modifier = Modifier
+                    .widthIn(max = 680.dp)
                     .fillMaxWidth()
-                    .animateContentSize(),
-                shape = RoundedCornerShape(22.dp),
-                color = SurfaceIvory,
-                border = BorderStroke(1.dp, if (showMatchingLabTab) PalmEmerald.copy(alpha = 0.45f) else SandBorder)
+                    .animateContentSize()
             ) {
-                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { showMatchingLabTab = !showMatchingLabTab }
-                            .padding(vertical = 2.dp)
-                            .testTag("toggle_matching_rules_tab"),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(36.dp)
-                                    .background(PalmEmeraldSoft, CircleShape),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(Icons.Filled.Tune, contentDescription = null, tint = PalmEmerald, modifier = Modifier.size(18.dp))
-                            }
-                            Column {
-                                Text(
-                                    text = "قواعد المطابقة المتقدمة وتجربتها",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    color = EspressoInk
-                                )
-                                Text(
-                                    text = if (profile.smartArabicMatch) "مطابقة حتمية بدون ذكاء اصطناعي" else "المطابقة الذكية متوقفة — تُطبّق المطابقة الحرفية",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = UmberSecondary
-                                )
-                            }
-                        }
-                        Icon(
-                            imageVector = if (showMatchingLabTab) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
-                            contentDescription = "عرض قواعد المطابقة المتقدمة",
-                            tint = UmberSecondary
-                        )
-                    }
+                SettingsSectionHeader("التحكم المتقدم والأدوات")
 
-                    AnimatedVisibility(
-                        visible = showMatchingLabTab,
-                        enter = expandVertically() + fadeIn(),
-                        exit = shrinkVertically() + fadeOut()
+                // Row: Advanced Matching Lab
+                ExpandableIndexHeader(
+                    icon = Icons.Filled.Tune,
+                    iconTint = colors.primary,
+                    title = "قواعد المطابقة المتقدمة وتجربتها",
+                    subtitle = if (profile.smartArabicMatch) "مطابقة حتمية بدون ذكاء اصطناعي" else "المطابقة الذكية متوقفة — تُطبّق الحرفية",
+                    expanded = showMatchingLabTab,
+                    onToggle = { showMatchingLabTab = !showMatchingLabTab },
+                    testTag = "toggle_matching_rules_tab"
+                )
+                AnimatedVisibility(
+                    visible = showMatchingLabTab,
+                    enter = expandVertically() + fadeIn(),
+                    exit = shrinkVertically() + fadeOut()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(bottom = 14.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            HorizontalDivider(color = DividerSand)
-                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Text(
-                                    text = "الحد الأقصى للفائزين في الجولة",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    color = EspressoInk
-                                )
-                                Text(
-                                    text = "يُغلق احتساب الفائزين تلقائياً بمجرد وصول العدد المطلوب ($roundWinnerLimit) لضمان العدالة.",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = UmberSecondary
-                                )
-                                val presets = listOf(1, 3, 5, 10, 20, 50, 200)
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    presets.forEach { preset ->
-                                        val selected = roundWinnerLimit == preset
-                                        Surface(
-                                            modifier = Modifier
-                                                .weight(1f)
-                                                .clickable { onUpdateRoundWinnerLimit(preset) }
-                                                .testTag("winner_limit_preset_$preset"),
-                                            shape = RoundedCornerShape(10.dp),
-                                            color = if (selected) PalmEmerald else PalmEmeraldSoft,
-                                            border = BorderStroke(
-                                                1.dp,
-                                                if (selected) PalmEmerald else SandBorder
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(
+                                text = "الحد الأقصى للفائزين في الجولة ($roundWinnerLimit)",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = colors.onSurface
+                            )
+                            val presets = listOf(1, 3, 5, 10, 20, 50, 200)
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                presets.forEach { preset ->
+                                    val isSelected = roundWinnerLimit == preset
+                                    Surface(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .heightIn(min = 44.dp)
+                                            .clickable { onUpdateRoundWinnerLimit(preset) }
+                                            .testTag("winner_limit_preset_$preset"),
+                                        shape = RoundedCornerShape(10.dp),
+                                        color = if (isSelected) colors.primary else colors.surfaceVariant,
+                                        border = BorderStroke(1.dp, if (isSelected) colors.primary else colors.outlineVariant)
+                                    ) {
+                                        Box(contentAlignment = Alignment.Center) {
+                                            Text(
+                                                text = preset.toString(),
+                                                style = TabularNumericStyle.copy(fontSize = MaterialTheme.typography.labelMedium.fontSize),
+                                                color = if (isSelected) colors.onPrimary else colors.onSurfaceVariant,
+                                                maxLines = 1
                                             )
-                                        ) {
-                                            Box(
-                                                modifier = Modifier.padding(vertical = 8.dp),
-                                                contentAlignment = Alignment.Center
-                                            ) {
-                                                Text(
-                                                    text = preset.toString(),
-                                                    style = MaterialTheme.typography.labelMedium,
-                                                    color = if (selected) OnEmerald else PalmEmerald,
-                                                    fontFamily = ReadexProFont,
-                                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                                    maxLines = 1
-                                                )
-                                            }
                                         }
                                     }
                                 }
                             }
-                            HorizontalDivider(color = DividerSand)
-                            ToggleRow(
-                                title = "توحيد الهمزات",
-                                subtitle = "أ / إ / آ / ٱ ← ا ، ؤ ← و ، ئ ← ي",
-                                checked = matchingOptions.ignoreHamza,
-                                onCheckedChange = { onUpdateMatchingOptions(matchingOptions.copy(ignoreHamza = it)) }
-                            )
-                            HorizontalDivider(color = DividerSand)
-                            ToggleRow(
-                                title = "توحيد التاء المربوطة والألف المقصورة",
-                                subtitle = "ة ← ه ، ى ← ي",
-                                checked = matchingOptions.unifyTaaAndYa,
-                                onCheckedChange = { onUpdateMatchingOptions(matchingOptions.copy(unifyTaaAndYa = it)) }
-                            )
-                            HorizontalDivider(color = DividerSand)
-                            ToggleRow(
-                                title = "تجاهل التشكيل والحركات",
-                                subtitle = "يتجاهل الفتحة والضمة والكسرة والشدّة",
-                                checked = matchingOptions.ignoreDiacritics,
-                                onCheckedChange = { onUpdateMatchingOptions(matchingOptions.copy(ignoreDiacritics = it)) }
-                            )
-                            HorizontalDivider(color = DividerSand)
-                            ToggleRow(
-                                title = "تجاهل التطويل (الكشيدة)",
-                                subtitle = "يزيل رمز التطويل (ـ) داخل الكلمة",
-                                checked = matchingOptions.ignoreTatweel,
-                                onCheckedChange = { onUpdateMatchingOptions(matchingOptions.copy(ignoreTatweel = it)) }
-                            )
-                            HorizontalDivider(color = DividerSand)
-                            ToggleRow(
-                                title = "ضغط الحروف المكرّرة (اختياري)",
-                                subtitle = "يختصر 3 حروف متتالية أو أكثر مثل بغدااااد ← بغداد",
-                                checked = matchingOptions.collapseElongation,
-                                onCheckedChange = { onUpdateMatchingOptions(matchingOptions.copy(collapseElongation = it)) }
-                            )
-                            HorizontalDivider(color = DividerSand)
-                            ToggleRow(
-                                title = "تجاهل علامات الترقيم والنقاط",
-                                subtitle = "يتجاهل النقاط وعلامات التعجّب والاستفهام",
-                                checked = matchingOptions.ignorePunctuation,
-                                onCheckedChange = { onUpdateMatchingOptions(matchingOptions.copy(ignorePunctuation = it)) }
-                            )
-                            HorizontalDivider(color = DividerSand)
-                            ToggleRow(
-                                title = "توحيد الفواصل (متزامن)",
-                                subtitle = "يعامل الفاصلة العربية (، / ؛) مثل (, / ;)",
-                                checked = profile.equivalentCommas,
-                                onCheckedChange = { onToggleSetting("equivalentCommas", it) }
-                            )
-                            HorizontalDivider(color = DividerSand)
-                            ToggleRow(
-                                title = "توحيد الأرقام العربية والفارسية (متزامن)",
-                                subtitle = "٠-٩ و ۰-۹ ← 0-9",
-                                checked = profile.equivalentDigits,
-                                onCheckedChange = { onToggleSetting("equivalentDigits", it) }
-                            )
-                            HorizontalDivider(color = DividerSand)
-                            ToggleRow(
-                                title = "إزالة الرمز @",
-                                subtitle = "يتجاهل @ داخل تعليقات الإجابة",
-                                checked = matchingOptions.stripAtSymbol,
-                                onCheckedChange = { onUpdateMatchingOptions(matchingOptions.copy(stripAtSymbol = it)) }
-                            )
-                            HorizontalDivider(color = DividerSand)
-                            ToggleRow(
-                                title = "ضغط المسافات الزائدة",
-                                subtitle = "يحوّل المسافات المتعددة إلى مسافة واحدة",
-                                checked = matchingOptions.collapseWhitespace,
-                                onCheckedChange = { onUpdateMatchingOptions(matchingOptions.copy(collapseWhitespace = it)) }
-                            )
-
-                            HorizontalDivider(color = DividerSand)
-                            OutlinedTextField(
-                                value = ignoredWordsDraft,
-                                onValueChange = { ignoredWordsDraft = it.take(240) },
-                                label = { Text("كلمات مستثناة اختيارية (افصل بفاصلة)") },
-                                placeholder = { Text("مثال: الجواب، هو، هي") },
-                                singleLine = true,
-                                modifier = Modifier.fillMaxWidth(),
-                                shape = RoundedCornerShape(12.dp),
-                                colors = OutlinedTextFieldDefaults.colors(
-                                    focusedBorderColor = PalmEmerald,
-                                    unfocusedBorderColor = SandBorder
-                                )
-                            )
-                            TaraqqubTactileButton(
-                                text = "حفظ الكلمات المستثناة",
-                                onClick = {
-                                    onUpdateMatchingOptions(
-                                        matchingOptions.copy(
-                                            ignoredWords = ArabicNormalizer.parseIgnoredWords(ignoredWordsDraft)
-                                        )
-                                    )
-                                },
-                                leadingIcon = Icons.Filled.Save,
-                                containerColor = PalmEmeraldSoft,
-                                contentColor = PalmEmerald,
-                                borderColor = PalmEmerald.copy(alpha = 0.35f),
-                                height = 46.dp,
-                                modifier = Modifier.testTag("save_ignored_words_button")
-                            )
-
-                            HorizontalDivider(color = DividerSand)
-                            Text("اختبار القواعد الفوري", style = MaterialTheme.typography.titleMedium, color = EspressoInk)
-                            OutlinedTextField(
-                                value = testerAnswerDraft,
-                                onValueChange = { testerAnswerDraft = it.take(240) },
-                                label = { Text("الإجابات المقبولة (افصل بـ |)") },
-                                singleLine = true,
-                                modifier = Modifier.fillMaxWidth(),
-                                shape = RoundedCornerShape(12.dp),
-                                colors = OutlinedTextFieldDefaults.colors(
-                                    focusedBorderColor = PalmEmerald,
-                                    unfocusedBorderColor = SandBorder
-                                )
-                            )
-                            OutlinedTextField(
-                                value = testerCommentDraft,
-                                onValueChange = { testerCommentDraft = it.take(240) },
-                                label = { Text("تعليق تجريبي من متابع") },
-                                singleLine = true,
-                                modifier = Modifier.fillMaxWidth(),
-                                shape = RoundedCornerShape(12.dp),
-                                colors = OutlinedTextFieldDefaults.colors(
-                                    focusedBorderColor = PalmEmerald,
-                                    unfocusedBorderColor = SandBorder
-                                )
-                            )
-                            Surface(
-                                shape = RoundedCornerShape(14.dp),
-                                color = if (testerResult.matched) PalmEmeraldSoft else LiveCrimsonSoft,
-                                border = BorderStroke(
-                                    1.dp,
-                                    if (testerResult.matched) PalmEmerald.copy(alpha = 0.3f) else LiveCrimson.copy(alpha = 0.3f)
-                                )
-                            ) {
-                                Column(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(12.dp),
-                                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                                ) {
-                                    Text(
-                                        text = if (testerResult.matched) {
-                                            "مطابقة ✓ (${testerResult.matchedVariant.orEmpty()})"
-                                        } else {
-                                            "غير مطابقة ✗"
-                                        },
-                                        style = MaterialTheme.typography.titleSmall,
-                                        color = if (testerResult.matched) PalmEmerald else LiveCrimson,
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                    Text(
-                                        text = "التعليق بعد التطبيع: ${testerResult.normalizedComment.ifEmpty { "—" }}",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = UmberSecondary
-                                    )
-                                    Text(
-                                        text = "الإجابات بعد التطبيع: ${testerResult.normalizedVariants.joinToString(" | ").ifEmpty { "—" }}",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = UmberSecondary
-                                    )
-                                }
-                            }
                         }
-                    }
-                }
-            }
-        }
 
-        // Dedicated isolated tab for Simulation & Stress Tests (removed from main live sheet!)
-        item {
-            Surface(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .animateContentSize(),
-                shape = RoundedCornerShape(22.dp),
-                color = SurfaceIvory,
-                border = BorderStroke(1.dp, if (showTestsTab) OchreWarning.copy(alpha = 0.55f) else SandBorder)
-            ) {
-                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { showTestsTab = !showTestsTab }
-                            .padding(vertical = 2.dp)
-                            .testTag("toggle_test_tools_tab"),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(36.dp)
-                                    .background(OchreSoft, CircleShape),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(Icons.Filled.Science, contentDescription = null, tint = OchreWarning, modifier = Modifier.size(18.dp))
-                            }
-                            Text(
-                                text = "أدوات الاختبار والتجربة",
-                                style = MaterialTheme.typography.titleMedium,
-                                color = EspressoInk
-                            )
+                        HorizontalDivider(color = colors.outlineVariant)
+                        ToggleRow("توحيد الهمزات", "أ / إ / آ / ٱ ← ا ، ؤ ← و ، ئ ← ي", matchingOptions.ignoreHamza) {
+                            onUpdateMatchingOptions(matchingOptions.copy(ignoreHamza = it))
                         }
-                        Icon(
-                            imageVector = if (showTestsTab) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
-                            contentDescription = "عرض أدوات الاختبار",
-                            tint = UmberSecondary
-                        )
-                    }
+                        HorizontalDivider(color = colors.outlineVariant)
+                        ToggleRow("توحيد التاء المربوطة والألف المقصورة", "ة ← ه ، ى ← ي", matchingOptions.unifyTaaAndYa) {
+                            onUpdateMatchingOptions(matchingOptions.copy(unifyTaaAndYa = it))
+                        }
+                        HorizontalDivider(color = colors.outlineVariant)
+                        ToggleRow("تجاهل التشكيل والحركات", "يتجاهل الفتحة والضمة والكسرة والشدّة", matchingOptions.ignoreDiacritics) {
+                            onUpdateMatchingOptions(matchingOptions.copy(ignoreDiacritics = it))
+                        }
+                        HorizontalDivider(color = colors.outlineVariant)
+                        ToggleRow("تجاهل التطويل (الكشيدة)", "يزيل رمز التطويل (ـ) داخل الكلمة", matchingOptions.ignoreTatweel) {
+                            onUpdateMatchingOptions(matchingOptions.copy(ignoreTatweel = it))
+                        }
+                        HorizontalDivider(color = colors.outlineVariant)
+                        ToggleRow("ضغط الحروف المكرّرة (اختياري)", "بغدااااد ← بغداد", matchingOptions.collapseElongation) {
+                            onUpdateMatchingOptions(matchingOptions.copy(collapseElongation = it))
+                        }
+                        HorizontalDivider(color = colors.outlineVariant)
+                        ToggleRow("تجاهل علامات الترقيم والنقاط", "يتجاهل النقاط وعلامات التعجّب والاستفهام", matchingOptions.ignorePunctuation) {
+                            onUpdateMatchingOptions(matchingOptions.copy(ignorePunctuation = it))
+                        }
+                        HorizontalDivider(color = colors.outlineVariant)
+                        ToggleRow("توحيد الفواصل (متزامن)", "يعامل (، / ؛) مثل (, / ;)", profile.equivalentCommas) {
+                            onToggleSetting("equivalentCommas", it)
+                        }
+                        HorizontalDivider(color = colors.outlineVariant)
+                        ToggleRow("توحيد الأرقام العربية والفارسية (متزامن)", "٠-٩ و ۰-۹ ← 0-9", profile.equivalentDigits) {
+                            onToggleSetting("equivalentDigits", it)
+                        }
+                        HorizontalDivider(color = colors.outlineVariant)
+                        ToggleRow("إزالة الرمز @", "يتجاهل @ داخل تعليقات الإجابة", matchingOptions.stripAtSymbol) {
+                            onUpdateMatchingOptions(matchingOptions.copy(stripAtSymbol = it))
+                        }
+                        HorizontalDivider(color = colors.outlineVariant)
+                        ToggleRow("ضغط المسافات الزائدة", "يحوّل المسافات المتعددة إلى مسافة واحدة", matchingOptions.collapseWhitespace) {
+                            onUpdateMatchingOptions(matchingOptions.copy(collapseWhitespace = it))
+                        }
 
-                    AnimatedVisibility(
-                        visible = showTestsTab,
-                        enter = expandVertically() + fadeIn(),
-                        exit = shrinkVertically() + fadeOut()
-                    ) {
-                        Row(
+                        OutlinedTextField(
+                            value = ignoredWordsDraft,
+                            onValueChange = { ignoredWordsDraft = it.take(240) },
+                            label = { Text("كلمات مستثناة اختيارية (افصل بفاصلة)") },
+                            placeholder = { Text("مثال: الجواب، هو، هي") },
+                            singleLine = true,
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            TaraqqubTactileButton(
-                                text = "تجربة هادئة",
-                                onClick = onStartCalmSimulation,
-                                leadingIcon = Icons.Filled.Science,
-                                containerColor = CamelGoldSoft,
-                                contentColor = CamelGoldDeep,
-                                borderColor = CamelGold.copy(alpha = 0.6f),
-                                height = 50.dp,
-                                contentPadding = PaddingValues(horizontal = 8.dp),
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .testTag("settings_start_simulation_button")
-                            )
-
-                            TaraqqubTactileButton(
-                                text = "اختبار زخم",
-                                onClick = onStartBurstSimulation,
-                                leadingIcon = Icons.Filled.Bolt,
-                                containerColor = PalmEmeraldSoft,
-                                contentColor = PalmEmerald,
-                                borderColor = PalmEmerald.copy(alpha = 0.35f),
-                                height = 50.dp,
-                                contentPadding = PaddingValues(horizontal = 8.dp),
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .testTag("settings_start_burst_simulation_button")
-                            )
-                        }
-                    }
-                }
-            }
-        }
-
-        // Featured Iraqi Developer Card with generous full-width Arabic typography
-        item {
-            DeveloperAttributionFooter(
-                onOpenTikTok = onOpenDeveloperTikTok,
-                featured = true
-            )
-        }
-
-        // Hidden Collapsed Private Account & Sensitive Tab (closed by default so nothing leaks on stream!)
-        item {
-            Surface(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .animateContentSize(),
-                shape = RoundedCornerShape(22.dp),
-                color = SurfaceIvory,
-                border = BorderStroke(1.dp, if (showPrivateTab) CamelGold.copy(alpha = 0.6f) else SandBorder)
-            ) {
-                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { showPrivateTab = !showPrivateTab }
-                            .padding(vertical = 2.dp)
-                            .testTag("toggle_private_settings_tab"),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(36.dp)
-                                    .background(CamelGoldSoft, CircleShape),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(Icons.Filled.Lock, contentDescription = null, tint = CamelGoldDeep, modifier = Modifier.size(18.dp))
-                            }
-                            Column {
-                                Text(
-                                    text = "الحساب والخصوصية",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    color = EspressoInk
-                                )
-                                Text(
-                                    text = if (showPrivateTab) "بيانات خاصة — أغلقها قبل مشاركة الشاشة" else "مخفي عن البث • اضغط للفتح",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = if (showPrivateTab) OchreWarning else UmberSecondary
-                                )
-                            }
-                        }
-                        Icon(
-                            imageVector = if (showPrivateTab) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
-                            contentDescription = if (showPrivateTab) "إخفاء البيانات الخاصة" else "إظهار البيانات الخاصة",
-                            tint = UmberSecondary
+                            shape = RoundedCornerShape(12.dp),
+                            colors = fieldColors
                         )
-                    }
-
-                    AnimatedVisibility(
-                        visible = showPrivateTab,
-                        enter = expandVertically() + fadeIn(),
-                        exit = shrinkVertically() + fadeOut()
-                    ) {
-                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                            HorizontalDivider(color = DividerSand)
-
-                            Surface(
-                                shape = RoundedCornerShape(12.dp),
-                                color = PalmEmeraldSoft
-                            ) {
-                                Text(
-                                    text = profile.email.ifBlank { "حساب Google موثّق" },
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 12.dp, vertical = 10.dp),
-                                    style = MaterialTheme.typography.bodySmall.copy(textDirection = TextDirection.Ltr),
-                                    color = PalmEmerald
+                        TaraqqubTactileButton(
+                            text = "حفظ الكلمات المستثناة",
+                            onClick = {
+                                onUpdateMatchingOptions(
+                                    matchingOptions.copy(ignoredWords = ArabicNormalizer.parseIgnoredWords(ignoredWordsDraft))
                                 )
-                            }
+                            },
+                            leadingIcon = Icons.Filled.Save,
+                            containerColor = colors.primaryContainer,
+                            contentColor = colors.onPrimaryContainer,
+                            height = 48.dp,
+                            modifier = Modifier.testTag("save_ignored_words_button")
+                        )
 
-                            OutlinedTextField(
-                                value = tiktokDraft,
-                                onValueChange = { tiktokDraft = it.take(36) },
-                                label = { Text("اسم حسابك على تيك توك") },
-                                placeholder = {
-                                    Text(
-                                        "rabieealiraqi",
-                                        style = MaterialTheme.typography.bodyLarge.copy(textDirection = TextDirection.Ltr)
-                                    )
-                                },
-                                textStyle = MaterialTheme.typography.bodyLarge.copy(textDirection = TextDirection.Ltr),
-                                leadingIcon = {
-                                    Icon(Icons.Filled.AlternateEmail, contentDescription = null, tint = PalmEmerald)
-                                },
-                                singleLine = true,
-                                modifier = Modifier.fillMaxWidth(),
-                                shape = RoundedCornerShape(14.dp),
-                                colors = OutlinedTextFieldDefaults.colors(
-                                    focusedBorderColor = PalmEmerald,
-                                    unfocusedBorderColor = SandBorder
-                                )
+                        HorizontalDivider(color = colors.outlineVariant)
+                        Text("اختبار القواعد الفوري", style = MaterialTheme.typography.titleSmall, color = colors.onSurface)
+                        OutlinedTextField(
+                            value = testerAnswerDraft,
+                            onValueChange = { testerAnswerDraft = it.take(240) },
+                            label = { Text("الإجابات المقبولة (افصل بـ |)") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(12.dp),
+                            colors = fieldColors
+                        )
+                        OutlinedTextField(
+                            value = testerCommentDraft,
+                            onValueChange = { testerCommentDraft = it.take(240) },
+                            label = { Text("تعليق تجريبي من متابع") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(12.dp),
+                            colors = fieldColors
+                        )
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = if (testerResult.matched) colors.primaryContainer else colors.errorContainer,
+                            border = BorderStroke(
+                                1.dp,
+                                if (testerResult.matched) colors.primary.copy(alpha = 0.25f) else colors.error.copy(alpha = 0.25f)
                             )
-
-                            // Nested hidden advanced server override tab
-                            Row(
+                        ) {
+                            Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clickable { showServerTab = !showServerTab }
-                                    .padding(vertical = 2.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
+                                    .padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    Icon(Icons.Filled.Tune, contentDescription = null, tint = SandstoneMuted, modifier = Modifier.size(18.dp))
-                                    Text(
-                                        text = "خوادم إضافية ومفتاح البث (اختياري)",
-                                        style = MaterialTheme.typography.labelLarge,
-                                        color = UmberSecondary
-                                    )
-                                }
-                                Icon(
-                                    imageVector = if (showServerTab) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
-                                    contentDescription = "عرض خيارات الخوادم",
-                                    tint = SandstoneMuted
+                                Text(
+                                    text = if (testerResult.matched) "مطابقة (${testerResult.matchedVariant.orEmpty()})" else "غير مطابقة",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = if (testerResult.matched) colors.onPrimaryContainer else colors.error,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Text(
+                                    text = "التعليق بعد التطبيع: ${testerResult.normalizedComment.ifEmpty { "—" }}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = colors.onSurfaceVariant
+                                )
+                                Text(
+                                    text = "الإجابات بعد التطبيع: ${testerResult.normalizedVariants.joinToString(" | ").ifEmpty { "—" }}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = colors.onSurfaceVariant
                                 )
                             }
-
-                            AnimatedVisibility(
-                                visible = showServerTab,
-                                enter = expandVertically() + fadeIn(),
-                                exit = shrinkVertically() + fadeOut()
-                            ) {
-                                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                    OutlinedTextField(
-                                        value = apiKeyDraft,
-                                        onValueChange = { apiKeyDraft = it.take(240) },
-                                        label = { Text("مفتاح خدمة البث (اختياري)") },
-                                        leadingIcon = { Icon(Icons.Filled.Key, contentDescription = null, tint = CamelGoldDeep) },
-                                        trailingIcon = {
-                                            IconButton(onClick = { showApiKey = !showApiKey }) {
-                                                Icon(
-                                                    if (showApiKey) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
-                                                    contentDescription = "إظهار أو إخفاء المفتاح"
-                                                )
-                                            }
-                                        },
-                                        visualTransformation = if (showApiKey) VisualTransformation.None else PasswordVisualTransformation(),
-                                        textStyle = MaterialTheme.typography.bodyMedium.copy(textDirection = TextDirection.Ltr),
-                                        singleLine = true,
-                                        modifier = Modifier.fillMaxWidth(),
-                                        shape = RoundedCornerShape(12.dp),
-                                        colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = PalmEmerald, unfocusedBorderColor = SandBorder)
-                                    )
-                                    OutlinedTextField(
-                                        value = wssUrlDraft,
-                                        onValueChange = { wssUrlDraft = it.take(240) },
-                                        label = { Text("روابط خوادم إضافية (افصل بفاصلة)") },
-                                        placeholder = {
-                                            Text(
-                                                "wss://relay1.example.com, wss://relay2.example.com",
-                                                style = MaterialTheme.typography.bodySmall.copy(textDirection = TextDirection.Ltr)
-                                            )
-                                        },
-                                        textStyle = MaterialTheme.typography.bodySmall.copy(textDirection = TextDirection.Ltr),
-                                        singleLine = false,
-                                        maxLines = 2,
-                                        modifier = Modifier.fillMaxWidth(),
-                                        shape = RoundedCornerShape(12.dp),
-                                        colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = PalmEmerald, unfocusedBorderColor = SandBorder)
-                                    )
-                                    Surface(
-                                        shape = RoundedCornerShape(12.dp),
-                                        color = OchreSoft
-                                    ) {
-                                        Text(
-                                            text = "ملاحظة: قراءة تعليقات البث المباشر تعتمد على خوادم WSS وسيطة من طرف ثالث وليست واجهة رسمية عامة من TikTok؛ ويتم ترتيب وصول التعليقات حسب لحظة استلامها، بينما تُحفظ أوقات سجل الأسئلة بوقت خادم Firestore.",
-                                            modifier = Modifier.padding(10.dp),
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = UmberSecondary
-                                        )
-                                    }
-                                }
-                            }
-
-                            TaraqqubTactileButton(
-                                text = "حفظ الإعدادات",
-                                onClick = {
-                                    onSaveConnectionSettings(
-                                        tiktokDraft,
-                                        wssUrlDraft,
-                                        UserProfile.DEFAULT_DEV_TIKTOK_URL,
-                                        apiKeyDraft
-                                    )
-                                },
-                                leadingIcon = Icons.Filled.Save,
-                                containerColor = PalmEmerald,
-                                contentColor = OnEmerald,
-                                height = 50.dp,
-                                modifier = Modifier.testTag("save_settings_button")
-                            )
-
-                            HorizontalDivider(color = DividerSand)
-
-                            TaraqqubTactileButton(
-                                text = "تسجيل الخروج",
-                                onClick = onSignOut,
-                                leadingIcon = Icons.AutoMirrored.Filled.Logout,
-                                containerColor = SurfaceIvory,
-                                contentColor = EspressoInk,
-                                lipColor = Color(0xFFD9D1C0),
-                                borderColor = SandBorder,
-                                height = 50.dp,
-                                modifier = Modifier.testTag("sign_out_button")
-                            )
-
-                            TaraqqubTactileButton(
-                                text = if (isDeletingData) "جارٍ مسح البيانات..." else "حذف جميع بياناتي نهائياً",
-                                onClick = { showDeleteConfirm = true },
-                                leadingIcon = Icons.Filled.DeleteOutline,
-                                enabled = !isDeletingData,
-                                containerColor = LiveCrimsonSoft,
-                                contentColor = LiveCrimson,
-                                lipColor = LiveCrimson.copy(alpha = 0.25f),
-                                borderColor = LiveCrimson.copy(alpha = 0.35f),
-                                height = 50.dp,
-                                modifier = Modifier.testTag("delete_all_data_button")
-                            )
                         }
                     }
                 }
+                HorizontalDivider(color = colors.outlineVariant)
+
+                // Row: Simulation & Stress Tests
+                ExpandableIndexHeader(
+                    icon = Icons.Filled.Science,
+                    iconTint = colors.tertiary,
+                    title = "أدوات الاختبار والتجربة",
+                    subtitle = "محاكاة محلية هادئة أو عالية الضغط",
+                    expanded = showTestsTab,
+                    onToggle = { showTestsTab = !showTestsTab },
+                    testTag = "toggle_test_tools_tab"
+                )
+                AnimatedVisibility(
+                    visible = showTestsTab,
+                    enter = expandVertically() + fadeIn(),
+                    exit = shrinkVertically() + fadeOut()
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(bottom = 14.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        TaraqqubTactileButton(
+                            text = "تجربة هادئة",
+                            onClick = onStartCalmSimulation,
+                            leadingIcon = Icons.Filled.Science,
+                            containerColor = colors.secondaryContainer,
+                            contentColor = colors.onSecondaryContainer,
+                            borderColor = colors.secondary.copy(alpha = 0.45f),
+                            height = 48.dp,
+                            contentPadding = PaddingValues(horizontal = 8.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("settings_start_simulation_button")
+                        )
+                        TaraqqubTactileButton(
+                            text = "اختبار زخم",
+                            onClick = onStartBurstSimulation,
+                            leadingIcon = Icons.Filled.Bolt,
+                            containerColor = colors.primaryContainer,
+                            contentColor = colors.onPrimaryContainer,
+                            borderColor = colors.primary.copy(alpha = 0.30f),
+                            height = 48.dp,
+                            contentPadding = PaddingValues(horizontal = 8.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("settings_start_burst_simulation_button")
+                        )
+                    }
+                }
+                HorizontalDivider(color = colors.outlineVariant)
+
+                // Row: Private Account & Sensitive Controls (collapsed by default!)
+                ExpandableIndexHeader(
+                    icon = Icons.Filled.Lock,
+                    iconTint = colors.secondary,
+                    title = "الحساب والخصوصية",
+                    subtitle = if (showPrivateTab) "بيانات خاصة — أغلقها قبل مشاركة الشاشة" else "مخفي عن البث · اضغط للفتح",
+                    subtitleTint = if (showPrivateTab) colors.tertiary else colors.onSurfaceVariant,
+                    expanded = showPrivateTab,
+                    onToggle = { showPrivateTab = !showPrivateTab },
+                    testTag = "toggle_private_settings_tab"
+                )
+                AnimatedVisibility(
+                    visible = showPrivateTab,
+                    enter = expandVertically() + fadeIn(),
+                    exit = shrinkVertically() + fadeOut()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(bottom = 14.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = colors.primaryContainer.copy(alpha = 0.65f)
+                        ) {
+                            Text(
+                                text = profile.email.ifBlank { "حساب Google موثّق" },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                style = MaterialTheme.typography.bodySmall.copy(textDirection = TextDirection.Ltr),
+                                color = colors.onPrimaryContainer
+                            )
+                        }
+
+                        OutlinedTextField(
+                            value = tiktokDraft,
+                            onValueChange = { tiktokDraft = it.take(36) },
+                            label = { Text("اسم حسابك على تيك توك") },
+                            placeholder = {
+                                Text(
+                                    "rabieealiraqi",
+                                    style = MaterialTheme.typography.bodyLarge.copy(textDirection = TextDirection.Ltr)
+                                )
+                            },
+                            textStyle = MaterialTheme.typography.bodyLarge.copy(textDirection = TextDirection.Ltr),
+                            leadingIcon = {
+                                Icon(Icons.Filled.AlternateEmail, contentDescription = null, tint = colors.primary)
+                            },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(14.dp),
+                            colors = fieldColors
+                        )
+
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .clickable { showServerTab = !showServerTab },
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Icon(Icons.Filled.Tune, contentDescription = null, tint = colors.onSurfaceVariant, modifier = Modifier.size(18.dp))
+                                Text(
+                                    text = "خوادم إضافية ومفتاح البث (اختياري)",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = colors.onSurfaceVariant
+                                )
+                            }
+                            Icon(
+                                imageVector = if (showServerTab) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+                                contentDescription = "عرض خيارات الخوادم",
+                                tint = colors.onSurfaceVariant
+                            )
+                        }
+
+                        AnimatedVisibility(
+                            visible = showServerTab,
+                            enter = expandVertically() + fadeIn(),
+                            exit = shrinkVertically() + fadeOut()
+                        ) {
+                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                OutlinedTextField(
+                                    value = apiKeyDraft,
+                                    onValueChange = { apiKeyDraft = it.take(240) },
+                                    label = { Text("مفتاح خدمة البث (اختياري)") },
+                                    leadingIcon = { Icon(Icons.Filled.Key, contentDescription = null, tint = colors.secondary) },
+                                    trailingIcon = {
+                                        IconButton(onClick = { showApiKey = !showApiKey }) {
+                                            Icon(
+                                                if (showApiKey) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
+                                                contentDescription = "إظهار أو إخفاء المفتاح"
+                                            )
+                                        }
+                                    },
+                                    visualTransformation = if (showApiKey) VisualTransformation.None else PasswordVisualTransformation(),
+                                    textStyle = MaterialTheme.typography.bodyMedium.copy(textDirection = TextDirection.Ltr),
+                                    singleLine = true,
+                                    modifier = Modifier.fillMaxWidth(),
+                                    shape = RoundedCornerShape(12.dp),
+                                    colors = fieldColors
+                                )
+                                OutlinedTextField(
+                                    value = wssUrlDraft,
+                                    onValueChange = { wssUrlDraft = it.take(240) },
+                                    label = { Text("روابط خوادم إضافية (افصل بفاصلة)") },
+                                    placeholder = {
+                                        Text(
+                                            "wss://relay1.example.com, wss://relay2.example.com",
+                                            style = MaterialTheme.typography.bodySmall.copy(textDirection = TextDirection.Ltr)
+                                        )
+                                    },
+                                    textStyle = MaterialTheme.typography.bodySmall.copy(textDirection = TextDirection.Ltr),
+                                    singleLine = false,
+                                    maxLines = 2,
+                                    modifier = Modifier.fillMaxWidth(),
+                                    shape = RoundedCornerShape(12.dp),
+                                    colors = fieldColors
+                                )
+                                Text(
+                                    text = "ملاحظة: قراءة تعليقات البث المباشر تعتمد على خوادم WSS وسيطة من طرف ثالث وليست واجهة رسمية عامة من TikTok.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = colors.onSurfaceVariant
+                                )
+                            }
+                        }
+
+                        TaraqqubTactileButton(
+                            text = "حفظ الإعدادات",
+                            onClick = {
+                                onSaveConnectionSettings(
+                                    tiktokDraft,
+                                    wssUrlDraft,
+                                    UserProfile.DEFAULT_DEV_TIKTOK_URL,
+                                    apiKeyDraft
+                                )
+                            },
+                            leadingIcon = Icons.Filled.Save,
+                            containerColor = colors.primary,
+                            contentColor = colors.onPrimary,
+                            height = 50.dp,
+                            modifier = Modifier.testTag("save_settings_button")
+                        )
+
+                        HorizontalDivider(color = colors.outlineVariant)
+
+                        TaraqqubTactileButton(
+                            text = "تسجيل الخروج",
+                            onClick = onSignOut,
+                            leadingIcon = Icons.AutoMirrored.Filled.Logout,
+                            containerColor = colors.surface,
+                            contentColor = colors.onSurface,
+                            borderColor = colors.outline,
+                            height = 50.dp,
+                            modifier = Modifier.testTag("sign_out_button")
+                        )
+
+                        TaraqqubTactileButton(
+                            text = if (isDeletingData) "جارٍ مسح البيانات..." else "حذف جميع بياناتي نهائياً",
+                            onClick = { showDeleteConfirm = true },
+                            leadingIcon = Icons.Filled.DeleteOutline,
+                            enabled = !isDeletingData,
+                            containerColor = colors.errorContainer,
+                            contentColor = colors.error,
+                            lipColor = colors.error.copy(alpha = 0.25f),
+                            borderColor = colors.error.copy(alpha = 0.35f),
+                            height = 50.dp,
+                            modifier = Modifier.testTag("delete_all_data_button")
+                        )
+                    }
+                }
+                HorizontalDivider(color = colors.outlineVariant)
             }
+        }
+
+        // Section 3: Legal Documents & Support Center Index
+        item(key = "legal_support_index", contentType = "index_section") {
+            Column(
+                modifier = Modifier
+                    .widthIn(max = 680.dp)
+                    .fillMaxWidth()
+            ) {
+                SettingsSectionHeader("القانونية والدعم")
+                LegalDocumentType.entries.forEach { doc ->
+                    SimpleIndexRow(
+                        icon = Icons.Filled.Policy,
+                        title = doc.title,
+                        onClick = { activeLegalDoc = doc }
+                    )
+                    HorizontalDivider(color = colors.outlineVariant)
+                }
+                SimpleIndexRow(
+                    icon = Icons.Filled.SupportAgent,
+                    title = "مركز الدعم والبلاغات",
+                    iconTint = colors.secondary,
+                    onClick = { showSupportSheet = true },
+                    modifier = Modifier.testTag("open_support_center_button")
+                )
+                HorizontalDivider(color = colors.outlineVariant)
+            }
+        }
+
+        // Featured Iraqi Developer Attribution
+        item(key = "developer_footer", contentType = "footer") {
+            DeveloperAttributionFooter(
+                onOpenTikTok = onOpenDeveloperTikTok,
+                featured = true,
+                modifier = Modifier.widthIn(max = 680.dp)
+            )
         }
     }
 
@@ -1411,6 +1154,7 @@ fun SettingsScreen(
         AlertDialog(
             onDismissRequest = { showDeleteConfirm = false },
             containerColor = colors.surface,
+            shape = RoundedCornerShape(22.dp),
             title = {
                 Text("حذف جميع البيانات والحساب نهائياً؟", style = MaterialTheme.typography.headlineSmall, color = colors.onSurface)
             },
@@ -1427,7 +1171,7 @@ fun SettingsScreen(
                         showDeleteConfirm = false
                         onDeleteAllData()
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = LiveCrimson, contentColor = OnEmerald),
+                    colors = ButtonDefaults.buttonColors(containerColor = colors.error, contentColor = colors.onError),
                     modifier = Modifier.testTag("confirm_delete_all_data_button")
                 ) {
                     Text("نعم، احذف نهائياً", style = MaterialTheme.typography.labelLarge)
@@ -1461,25 +1205,122 @@ fun SettingsScreen(
 }
 
 @Composable
+private fun SettingsSectionHeader(title: String) {
+    val colors = MaterialTheme.colorScheme
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.labelLarge,
+            color = colors.primary,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier.padding(bottom = 6.dp)
+        )
+        HorizontalDivider(color = colors.outline)
+    }
+}
+
+@Composable
+private fun SimpleIndexRow(
+    icon: ImageVector,
+    title: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    iconTint: Color = MaterialTheme.colorScheme.primary
+) {
+    val colors = MaterialTheme.colorScheme
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .heightIn(min = 52.dp)
+            .clickable(onClick = onClick)
+            .padding(vertical = 12.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Icon(icon, contentDescription = null, tint = iconTint, modifier = Modifier.size(20.dp))
+            Text(title, style = MaterialTheme.typography.titleMedium, color = colors.onSurface)
+        }
+        Icon(
+            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
+            contentDescription = null,
+            tint = colors.onSurfaceVariant,
+            modifier = Modifier.size(20.dp)
+        )
+    }
+}
+
+@Composable
+private fun ExpandableIndexHeader(
+    icon: ImageVector,
+    iconTint: Color,
+    title: String,
+    subtitle: String,
+    expanded: Boolean,
+    onToggle: () -> Unit,
+    testTag: String,
+    subtitleTint: Color = MaterialTheme.colorScheme.onSurfaceVariant
+) {
+    val colors = MaterialTheme.colorScheme
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 58.dp)
+            .clickable(onClick = onToggle)
+            .padding(vertical = 12.dp)
+            .testTag(testTag),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            modifier = Modifier.weight(1f)
+        ) {
+            Icon(icon, contentDescription = null, tint = iconTint, modifier = Modifier.size(20.dp))
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(title, style = MaterialTheme.typography.titleMedium, color = colors.onSurface)
+                Text(subtitle, style = MaterialTheme.typography.bodySmall, color = subtitleTint)
+            }
+        }
+        Icon(
+            imageVector = if (expanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+            contentDescription = if (expanded) "إخفاء القسم" else "عرض القسم",
+            tint = colors.onSurfaceVariant
+        )
+    }
+}
+
+@Composable
 private fun ToggleRow(
     title: String,
     subtitle: String,
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit
 ) {
+    val colors = MaterialTheme.colorScheme
     Row(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 56.dp)
+            .padding(vertical = 10.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
-            Text(title, style = MaterialTheme.typography.titleMedium, color = EspressoInk)
-            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = UmberSecondary)
+        Column(modifier = Modifier.weight(1f).padding(end = 12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(title, style = MaterialTheme.typography.titleMedium, color = colors.onSurface)
+            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
         }
         Switch(
             checked = checked,
             onCheckedChange = onCheckedChange,
-            colors = SwitchDefaults.colors(checkedThumbColor = OnEmerald, checkedTrackColor = PalmEmerald)
+            colors = SwitchDefaults.colors(
+                checkedThumbColor = colors.onPrimary,
+                checkedTrackColor = colors.primary
+            )
         )
     }
 }

@@ -16,14 +16,19 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowDownward
@@ -41,6 +46,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -57,9 +63,9 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -71,25 +77,11 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import com.example.data.model.QueueItem
 import com.example.data.model.QueueItemStatus
+import com.example.domain.ArabicNormalizer
 import com.example.domain.BulkQueueParser
 import com.example.ui.components.TaraqqubTactileButton
 import com.example.ui.components.formatQueueCounter
-import com.example.ui.theme.AlabasterCanvas
-import com.example.ui.theme.CamelGold
-import com.example.ui.theme.CamelGoldDeep
-import com.example.ui.theme.CamelGoldSoft
-import com.example.ui.theme.EspressoInk
-import com.example.ui.theme.LiveCrimson
-import com.example.ui.theme.OchreWarning
-import com.example.ui.theme.OnEmerald
-import com.example.ui.theme.PalmEmerald
-import com.example.ui.theme.PalmEmeraldSoft
-import com.example.ui.theme.ReadexProFont
-import com.example.ui.theme.SandBorder
-import com.example.ui.theme.SandstoneMuted
-import com.example.ui.theme.SurfaceIvory
-import com.example.ui.theme.SurfaceSand
-import com.example.ui.theme.UmberSecondary
+import com.example.ui.theme.TabularNumericStyle
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -109,11 +101,13 @@ fun QueueScreen(
     modifier: Modifier = Modifier
 ) {
     val colors = MaterialTheme.colorScheme
+    val listState = rememberLazyListState()
     var showEditor by remember { mutableStateOf(false) }
     var showBulkSheet by remember { mutableStateOf(false) }
     var editingItem by remember { mutableStateOf<QueueItem?>(null) }
     var pendingDeleteItem by remember { mutableStateOf<QueueItem?>(null) }
-    val locallyRevealedIds = remember { mutableStateListOf<String>() }
+    // Use immutable Set for O(1) lookups (per jetpack-compose-performance)
+    var locallyRevealedIds by remember { mutableStateOf(emptySet<String>()) }
 
     Scaffold(
         modifier = modifier
@@ -124,8 +118,8 @@ fun QueueScreen(
             if (queueItems.size < 40) {
                 FloatingActionButton(
                     onClick = { editingItem = null; showEditor = true },
-                    containerColor = PalmEmerald,
-                    contentColor = OnEmerald,
+                    containerColor = colors.primary,
+                    contentColor = colors.onPrimary,
                     shape = CircleShape,
                     modifier = Modifier
                         .padding(bottom = 78.dp)
@@ -137,144 +131,146 @@ fun QueueScreen(
         }
     ) { innerPadding ->
         LazyColumn(
+            state = listState,
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding),
-            contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 12.dp, bottom = 108.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 14.dp, bottom = 112.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            item {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            item(key = "queue_header", contentType = "header") {
+                Column(
+                    modifier = Modifier
+                        .widthIn(max = 680.dp)
+                        .fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                        verticalAlignment = Alignment.Bottom
                     ) {
                         Text(
                             text = "طابور الإجابات",
                             style = MaterialTheme.typography.displaySmall,
                             color = colors.onBackground
                         )
-                        Surface(shape = CircleShape, color = CamelGoldSoft) {
-                            Text(
-                                text = formatQueueCounter(queueItems.size, 40),
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                                style = MaterialTheme.typography.titleMedium,
-                                color = CamelGoldDeep,
-                                fontFamily = ReadexProFont,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
+                        Text(
+                            text = formatQueueCounter(queueItems.size, 40),
+                            style = TabularNumericStyle.copy(fontSize = MaterialTheme.typography.titleMedium.fontSize),
+                            color = colors.secondary
+                        )
                     }
 
                     val animatedProgress by animateFloatAsState(
                         targetValue = (queueItems.size / 40f).coerceIn(0f, 1f),
-                        animationSpec = tween(320),
+                        animationSpec = tween(260),
                         label = "queue_progress"
                     )
                     LinearProgressIndicator(
                         progress = { animatedProgress },
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(6.dp)
+                            .height(5.dp)
                             .clip(CircleShape),
-                        color = PalmEmerald,
-                        trackColor = SurfaceSand
+                        color = colors.primary,
+                        trackColor = colors.surfaceVariant
                     )
 
                     TaraqqubTactileButton(
                         text = "إدخال 40 كلمة دفعة واحدة",
                         onClick = { showBulkSheet = true },
                         leadingIcon = Icons.Filled.PlaylistAdd,
-                        containerColor = PalmEmerald,
-                        contentColor = OnEmerald,
+                        containerColor = colors.primary,
+                        contentColor = colors.onPrimary,
                         height = 50.dp,
                         modifier = Modifier.testTag("open_bulk_import_button")
                     )
                 }
             }
 
-            item {
-                Surface(
-                    shape = RoundedCornerShape(18.dp),
-                    color = SurfaceIvory,
-                    border = BorderStroke(1.dp, if (privacyMaskEnabled) CamelGold.copy(alpha = 0.6f) else OchreWarning.copy(alpha = 0.5f))
+            // Clean flat privacy shield row separated by hairlines
+            item(key = "privacy_shield_row", contentType = "toggle") {
+                Column(
+                    modifier = Modifier
+                        .widthIn(max = 680.dp)
+                        .fillMaxWidth()
                 ) {
+                    HorizontalDivider(color = colors.outlineVariant)
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                            .padding(vertical = 12.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Row(
-                            modifier = Modifier.weight(1f),
+                            modifier = Modifier
+                                .weight(1f)
+                                .padding(end = 12.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(36.dp)
-                                    .background(if (privacyMaskEnabled) CamelGoldSoft else PalmEmeraldSoft, CircleShape),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = if (privacyMaskEnabled) Icons.Filled.Lock else Icons.Filled.Visibility,
-                                    contentDescription = null,
-                                    tint = if (privacyMaskEnabled) CamelGoldDeep else OchreWarning,
-                                    modifier = Modifier.size(18.dp)
+                            Icon(
+                                imageVector = if (privacyMaskEnabled) Icons.Filled.Lock else Icons.Filled.Visibility,
+                                contentDescription = null,
+                                tint = if (privacyMaskEnabled) colors.secondary else colors.tertiary,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(
+                                    text = "درع خصوصية البث",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = colors.onSurface
                                 )
-                            }
-                            Column {
-                                Text("درع خصوصية البث", style = MaterialTheme.typography.titleMedium, color = EspressoInk)
                                 Text(
                                     text = if (privacyMaskEnabled) "الإجابات مخفية داخل الطابور أيضاً" else "تنبيه: الإجابات ظاهرة الآن",
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = if (privacyMaskEnabled) UmberSecondary else OchreWarning
+                                    color = if (privacyMaskEnabled) colors.onSurfaceVariant else colors.tertiary
                                 )
                             }
                         }
                         Switch(
                             checked = privacyMaskEnabled,
                             onCheckedChange = { enabled ->
-                                if (enabled) locallyRevealedIds.clear()
+                                if (enabled) locallyRevealedIds = emptySet()
                                 onTogglePrivacyMask(enabled)
                             },
                             colors = SwitchDefaults.colors(
-                                checkedThumbColor = OnEmerald,
-                                checkedTrackColor = PalmEmerald
+                                checkedThumbColor = colors.onPrimary,
+                                checkedTrackColor = colors.primary
                             ),
                             modifier = Modifier.testTag("queue_privacy_switch")
                         )
                     }
+                    HorizontalDivider(color = colors.outlineVariant)
                 }
             }
 
             if (isLoading && queueItems.isEmpty()) {
-                item {
-                    Surface(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(22.dp),
-                        color = colors.surface,
-                        border = BorderStroke(1.dp, colors.outline)
+                item(key = "queue_loading", contentType = "state") {
+                    Column(
+                        modifier = Modifier
+                            .widthIn(max = 680.dp)
+                            .fillMaxWidth()
+                            .padding(vertical = 40.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        Column(
-                            modifier = Modifier.padding(28.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            CircularProgressIndicator(color = colors.primary)
-                            Text("جارٍ تحميل الطابور...", style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
-                        }
+                        CircularProgressIndicator(color = colors.primary)
+                        Text("جارٍ تحميل الطابور...", style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
                     }
                 }
             } else if (!errorMessage.isNullOrBlank() && queueItems.isEmpty()) {
-                item {
+                item(key = "queue_error", contentType = "state") {
                     Surface(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(22.dp),
+                        modifier = Modifier
+                            .widthIn(max = 680.dp)
+                            .fillMaxWidth(),
+                        shape = RoundedCornerShape(18.dp),
                         color = colors.errorContainer,
-                        border = BorderStroke(1.dp, colors.error.copy(alpha = 0.35f))
+                        border = BorderStroke(1.dp, colors.error.copy(alpha = 0.30f))
                     ) {
                         Column(
                             modifier = Modifier.padding(24.dp),
@@ -287,34 +283,37 @@ fun QueueScreen(
                     }
                 }
             } else if (queueItems.isEmpty()) {
-                item {
+                item(key = "queue_empty", contentType = "state") {
                     Surface(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(22.dp),
+                        modifier = Modifier
+                            .widthIn(max = 680.dp)
+                            .fillMaxWidth(),
+                        shape = RoundedCornerShape(20.dp),
                         color = colors.surface,
-                        border = BorderStroke(1.dp, colors.outline)
+                        border = BorderStroke(1.dp, colors.outlineVariant)
                     ) {
                         Column(
                             modifier = Modifier.padding(28.dp),
                             horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(56.dp)
-                                    .background(CamelGoldSoft, CircleShape),
-                                contentAlignment = Alignment.Center
+                            Icon(Icons.Filled.Lock, contentDescription = null, tint = colors.secondary, modifier = Modifier.size(32.dp))
+                            Text("الطابور فارغ", style = MaterialTheme.typography.titleLarge, color = colors.onSurface)
+                            Text(
+                                "أضف أسئلة وإجابات مقبولة لتبدأ الجولة الأولى بأمان.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = colors.onSurfaceVariant
+                            )
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                Icon(Icons.Filled.Lock, contentDescription = null, tint = CamelGoldDeep, modifier = Modifier.size(28.dp))
-                            }
-                            Text("الطابور فارغ", style = MaterialTheme.typography.titleLarge, color = EspressoInk)
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 TaraqqubTactileButton(
                                     text = "إدخال جماعي",
                                     onClick = { showBulkSheet = true },
                                     leadingIcon = Icons.Filled.PlaylistAdd,
-                                    containerColor = PalmEmerald,
-                                    contentColor = OnEmerald,
+                                    containerColor = colors.primary,
+                                    contentColor = colors.onPrimary,
                                     height = 48.dp,
                                     fillMaxWidth = false,
                                     contentPadding = PaddingValues(horizontal = 16.dp),
@@ -324,9 +323,9 @@ fun QueueScreen(
                                     text = "سؤال واحد",
                                     onClick = { editingItem = null; showEditor = true },
                                     leadingIcon = Icons.Filled.Add,
-                                    containerColor = CamelGoldSoft,
-                                    contentColor = CamelGoldDeep,
-                                    borderColor = CamelGold.copy(alpha = 0.6f),
+                                    containerColor = colors.secondaryContainer,
+                                    contentColor = colors.onSecondaryContainer,
+                                    borderColor = colors.secondary.copy(alpha = 0.45f),
                                     height = 48.dp,
                                     fillMaxWidth = false,
                                     contentPadding = PaddingValues(horizontal = 16.dp),
@@ -337,112 +336,35 @@ fun QueueScreen(
                     }
                 }
             } else {
-                itemsIndexed(queueItems, key = { _, item -> item.id }) { idx, item ->
+                itemsIndexed(
+                    items = queueItems,
+                    key = { _, item -> item.id },
+                    contentType = { _, _ -> "queue_item" }
+                ) { idx, item ->
                     val isCurrent = idx == activeIndex
-                    val isRevealedHere = !privacyMaskEnabled || locallyRevealedIds.contains(item.id)
-                    val badgeColor = when (item.parsedStatus) {
-                        QueueItemStatus.ACTIVE -> PalmEmerald
-                        QueueItemStatus.REVEALED -> CamelGoldDeep
-                        QueueItemStatus.COMPLETED -> PalmEmerald
-                        QueueItemStatus.WAITING -> SandstoneMuted
-                    }
-
-                    Surface(
+                    QueueItemCard(
+                        item = item,
+                        idx = idx,
+                        isLast = idx == queueItems.lastIndex,
+                        isCurrent = isCurrent,
+                        privacyMaskEnabled = privacyMaskEnabled,
+                        isRevealedProvider = { !privacyMaskEnabled || locallyRevealedIds.contains(item.id) },
+                        onToggleReveal = {
+                            locallyRevealedIds = if (locallyRevealedIds.contains(item.id)) {
+                                locallyRevealedIds - item.id
+                            } else {
+                                locallyRevealedIds + item.id
+                            }
+                        },
+                        onEdit = { editingItem = item; showEditor = true },
+                        onMoveUp = { onMoveItem(item, true) },
+                        onMoveDown = { onMoveItem(item, false) },
+                        onRequestDelete = { pendingDeleteItem = item },
+                        onActivate = { onActivateItem(idx) },
                         modifier = Modifier
-                            .fillMaxWidth()
+                            .widthIn(max = 680.dp)
                             .animateItem()
-                            .clickable { onActivateItem(idx) }
-                            .testTag("queue_item_card_$idx"),
-                        shape = RoundedCornerShape(18.dp),
-                        color = SurfaceIvory,
-                        border = BorderStroke(if (isCurrent) 1.5.dp else 1.dp, if (isCurrent) CamelGold else SandBorder)
-                    ) {
-                        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(34.dp)
-                                        .background(if (isCurrent) CamelGoldSoft else SurfaceSand, CircleShape),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Text(
-                                        text = "${idx + 1}",
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = if (isCurrent) CamelGoldDeep else badgeColor,
-                                        fontFamily = ReadexProFont,
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                }
-
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = item.promptLabel.ifBlank { "السؤال ${idx + 1}" },
-                                        style = MaterialTheme.typography.titleMedium,
-                                        color = EspressoInk
-                                    )
-                                    Text(
-                                        text = if (isRevealedHere) item.answers.joinToString("  •  ")
-                                        else "● ● ● ● (${item.answers.size} صيغ مخفية)",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = if (isRevealedHere) PalmEmerald else SandstoneMuted
-                                    )
-                                }
-
-                                if (isCurrent) {
-                                    Surface(shape = CircleShape, color = PalmEmeraldSoft) {
-                                        Text(
-                                            text = "النشطة",
-                                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = PalmEmerald
-                                        )
-                                    }
-                                }
-                            }
-
-                            FlowRow(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    IconButton(onClick = {
-                                        if (locallyRevealedIds.contains(item.id)) locallyRevealedIds.remove(item.id)
-                                        else locallyRevealedIds.add(item.id)
-                                    }) {
-                                        Icon(
-                                            imageVector = if (isRevealedHere) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
-                                            contentDescription = "إظهار أو إخفاء الإجابة",
-                                            tint = if (isRevealedHere) OchreWarning else colors.onSurfaceVariant,
-                                            modifier = Modifier.size(20.dp)
-                                        )
-                                    }
-                                    IconButton(onClick = { editingItem = item; showEditor = true }) {
-                                        Icon(Icons.Filled.Edit, contentDescription = "تعديل", tint = colors.onSurfaceVariant, modifier = Modifier.size(20.dp))
-                                    }
-                                    IconButton(onClick = { onMoveItem(item, true) }, enabled = idx > 0) {
-                                        Icon(Icons.Filled.ArrowUpward, contentDescription = "تحريك للأعلى", modifier = Modifier.size(20.dp))
-                                    }
-                                    IconButton(onClick = { onMoveItem(item, false) }, enabled = idx < queueItems.lastIndex) {
-                                        Icon(Icons.Filled.ArrowDownward, contentDescription = "تحريك للأسفل", modifier = Modifier.size(20.dp))
-                                    }
-                                    IconButton(onClick = { pendingDeleteItem = item }) {
-                                        Icon(Icons.Filled.DeleteOutline, contentDescription = "حذف", tint = LiveCrimson, modifier = Modifier.size(20.dp))
-                                    }
-                                }
-
-                                TextButton(onClick = { onActivateItem(idx) }) {
-                                    Icon(Icons.Filled.PlayArrow, contentDescription = null, tint = colors.primary, modifier = Modifier.size(16.dp))
-                                    Spacer(Modifier.width(2.dp))
-                                    Text("تشغيل", style = MaterialTheme.typography.labelLarge, color = colors.primary)
-                                }
-                            }
-                        }
-                    }
+                    )
                 }
             }
         }
@@ -452,6 +374,7 @@ fun QueueScreen(
         AlertDialog(
             onDismissRequest = { pendingDeleteItem = null },
             containerColor = colors.surface,
+            shape = RoundedCornerShape(22.dp),
             title = {
                 Text("حذف السؤال من الطابور؟", style = MaterialTheme.typography.headlineSmall, color = colors.onSurface)
             },
@@ -468,7 +391,7 @@ fun QueueScreen(
                         onDeleteItem(itemToDelete)
                         pendingDeleteItem = null
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = LiveCrimson, contentColor = OnEmerald)
+                    colors = ButtonDefaults.buttonColors(containerColor = colors.error, contentColor = colors.onError)
                 ) {
                     Text("حذف")
                 }
@@ -508,6 +431,134 @@ fun QueueScreen(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun QueueItemCard(
+    item: QueueItem,
+    idx: Int,
+    isLast: Boolean,
+    isCurrent: Boolean,
+    privacyMaskEnabled: Boolean,
+    isRevealedProvider: () -> Boolean,
+    onToggleReveal: () -> Unit,
+    onEdit: () -> Unit,
+    onMoveUp: () -> Unit,
+    onMoveDown: () -> Unit,
+    onRequestDelete: () -> Unit,
+    onActivate: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val colors = MaterialTheme.colorScheme
+    val isRevealedHere = isRevealedProvider()
+    val statusTint = when (item.parsedStatus) {
+        QueueItemStatus.ACTIVE -> colors.primary
+        QueueItemStatus.REVEALED -> colors.secondary
+        QueueItemStatus.COMPLETED -> colors.primary
+        QueueItemStatus.WAITING -> colors.onSurfaceVariant
+    }
+
+    Surface(
+        modifier = modifier
+            .fillMaxWidth()
+            .clickable(onClick = onActivate)
+            .testTag("queue_item_card_$idx"),
+        shape = RoundedCornerShape(16.dp),
+        color = colors.surface,
+        border = BorderStroke(
+            width = if (isCurrent) 1.5.dp else 1.dp,
+            color = if (isCurrent) colors.secondary else colors.outlineVariant
+        )
+    ) {
+        Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(32.dp)
+                        .background(if (isCurrent) colors.secondaryContainer else colors.surfaceVariant, CircleShape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "${idx + 1}",
+                        style = TabularNumericStyle,
+                        color = if (isCurrent) colors.onSecondaryContainer else statusTint
+                    )
+                }
+
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            text = item.promptLabel.ifBlank { "السؤال ${idx + 1}" },
+                            style = MaterialTheme.typography.titleMedium,
+                            color = colors.onSurface,
+                            maxLines = 1
+                        )
+                        if (isCurrent) {
+                            Text(
+                                text = "· النشطة",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = colors.secondary,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+                    Text(
+                        text = if (isRevealedHere) item.answers.joinToString(" · ")
+                        else "••••• (${item.answers.size} صيغ مخفية)",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (isRevealedHere) colors.primary else colors.onSurfaceVariant
+                    )
+                }
+            }
+
+            HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.65f))
+
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (privacyMaskEnabled) {
+                        IconButton(onClick = onToggleReveal, modifier = Modifier.size(48.dp)) {
+                            Icon(
+                                imageVector = if (isRevealedHere) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
+                                contentDescription = if (isRevealedHere) "إخفاء الإجابة" else "إظهار الإجابة",
+                                tint = if (isRevealedHere) colors.tertiary else colors.onSurfaceVariant,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                    }
+                    IconButton(onClick = onEdit, modifier = Modifier.size(48.dp)) {
+                        Icon(Icons.Filled.Edit, contentDescription = "تعديل", tint = colors.onSurfaceVariant, modifier = Modifier.size(20.dp))
+                    }
+                    IconButton(onClick = onMoveUp, enabled = idx > 0, modifier = Modifier.size(48.dp)) {
+                        Icon(Icons.Filled.ArrowUpward, contentDescription = "تحريك للأعلى", modifier = Modifier.size(20.dp))
+                    }
+                    IconButton(onClick = onMoveDown, enabled = !isLast, modifier = Modifier.size(48.dp)) {
+                        Icon(Icons.Filled.ArrowDownward, contentDescription = "تحريك للأسفل", modifier = Modifier.size(20.dp))
+                    }
+                    IconButton(onClick = onRequestDelete, modifier = Modifier.size(48.dp)) {
+                        Icon(Icons.Filled.DeleteOutline, contentDescription = "حذف", tint = colors.error, modifier = Modifier.size(20.dp))
+                    }
+                }
+
+                TextButton(onClick = onActivate) {
+                    Icon(Icons.Filled.PlayArrow, contentDescription = null, tint = colors.primary, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("تشغيل", style = MaterialTheme.typography.labelLarge, color = colors.primary)
+                }
+            }
+        }
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun BulkQueueImportSheet(
@@ -515,8 +566,9 @@ private fun BulkQueueImportSheet(
     onDismiss: () -> Unit,
     onImport: (rawText: String, replaceExisting: Boolean) -> Unit
 ) {
-    var bulkInput by remember { mutableStateOf("") }
-    var replaceExisting by remember { mutableStateOf(existingCount >= 40) }
+    val colors = MaterialTheme.colorScheme
+    var bulkInput by rememberSaveable { mutableStateOf("") }
+    var replaceExisting by rememberSaveable { mutableStateOf(existingCount >= 40) }
     val parsed = remember(bulkInput) { BulkQueueParser.parseBulkEntries(bulkInput, maxItems = 40) }
     val availableSlots = if (replaceExisting) 40 else (40 - existingCount).coerceAtLeast(0)
     val effectiveCount = parsed.size.coerceAtMost(availableSlots)
@@ -524,12 +576,14 @@ private fun BulkQueueImportSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = SurfaceIvory,
+        containerColor = colors.surface,
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .imePadding()
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 28.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -542,18 +596,13 @@ private fun BulkQueueImportSheet(
                 Text(
                     text = "إدخال جماعي (40 كلمة)",
                     style = MaterialTheme.typography.headlineSmall,
-                    color = EspressoInk
+                    color = colors.onSurface
                 )
-                Surface(shape = CircleShape, color = CamelGoldSoft) {
-                    Text(
-                        text = formatQueueCounter(effectiveCount, availableSlots),
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = CamelGoldDeep,
-                        fontFamily = ReadexProFont,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
+                Text(
+                    text = formatQueueCounter(effectiveCount, availableSlots),
+                    style = TabularNumericStyle,
+                    color = colors.secondary
+                )
             }
 
             OutlinedTextField(
@@ -568,9 +617,9 @@ private fun BulkQueueImportSheet(
                     .testTag("bulk_answers_input"),
                 shape = RoundedCornerShape(14.dp),
                 colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = PalmEmerald,
-                    unfocusedBorderColor = SandBorder,
-                    focusedLabelColor = PalmEmerald
+                    focusedBorderColor = colors.primary,
+                    unfocusedBorderColor = colors.outline,
+                    focusedLabelColor = colors.primary
                 )
             )
 
@@ -582,12 +631,12 @@ private fun BulkQueueImportSheet(
                 Text(
                     text = "استبدال الطابور الحالي",
                     style = MaterialTheme.typography.titleMedium,
-                    color = EspressoInk
+                    color = colors.onSurface
                 )
                 Switch(
                     checked = replaceExisting,
                     onCheckedChange = { replaceExisting = it },
-                    colors = SwitchDefaults.colors(checkedThumbColor = OnEmerald, checkedTrackColor = PalmEmerald),
+                    colors = SwitchDefaults.colors(checkedThumbColor = colors.onPrimary, checkedTrackColor = colors.primary),
                     modifier = Modifier.testTag("bulk_replace_switch")
                 )
             }
@@ -596,8 +645,8 @@ private fun BulkQueueImportSheet(
                 text = if (effectiveCount > 0) "توزيع على $effectiveCount سؤال" else "أضف كلمة واحدة على الأقل",
                 onClick = { onImport(bulkInput, replaceExisting) },
                 enabled = effectiveCount > 0,
-                containerColor = PalmEmerald,
-                contentColor = OnEmerald,
+                containerColor = colors.primary,
+                contentColor = colors.onPrimary,
                 height = 52.dp,
                 modifier = Modifier.testTag("confirm_bulk_import_button")
             )
@@ -613,6 +662,7 @@ private fun QueueItemEditorDialog(
     onDismiss: () -> Unit,
     onSave: (promptLabel: String, rawAnswers: String) -> Unit
 ) {
+    val colors = MaterialTheme.colorScheme
     var promptLabel by remember { mutableStateOf(initialItem?.promptLabel ?: defaultLabel) }
     var answersInput by remember { mutableStateOf(initialItem?.answers?.joinToString("، ") ?: "") }
     var maskInput by remember { mutableStateOf(maskByDefault) }
@@ -620,12 +670,13 @@ private fun QueueItemEditorDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = SurfaceIvory,
+        containerColor = colors.surface,
+        shape = RoundedCornerShape(22.dp),
         title = {
             Text(
                 text = if (initialItem == null) "إضافة إجابة للطابور" else "تعديل إجابة",
                 style = MaterialTheme.typography.headlineSmall,
-                color = EspressoInk
+                color = colors.onSurface
             )
         },
         text = {
@@ -633,9 +684,9 @@ private fun QueueItemEditorDialog(
                 OutlinedTextField(
                     value = promptLabel,
                     onValueChange = {
-                        promptLabel = com.example.domain.ArabicNormalizer.takeCodePoints(
+                        promptLabel = ArabicNormalizer.takeCodePoints(
                             it,
-                            com.example.domain.ArabicNormalizer.MAX_PROMPT_LABEL_CODE_POINTS
+                            ArabicNormalizer.MAX_PROMPT_LABEL_CODE_POINTS
                         )
                     },
                     label = { Text("عنوان السؤال (آمن للعرض)") },
@@ -643,8 +694,8 @@ private fun QueueItemEditorDialog(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(12.dp),
                     colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = PalmEmerald,
-                        unfocusedBorderColor = SandBorder
+                        focusedBorderColor = colors.primary,
+                        unfocusedBorderColor = colors.outline
                     )
                 )
 
@@ -659,7 +710,7 @@ private fun QueueItemEditorDialog(
                             Icon(
                                 imageVector = if (maskInput) Icons.Filled.Visibility else Icons.Filled.VisibilityOff,
                                 contentDescription = "إظهار أو إخفاء أثناء الكتابة",
-                                tint = PalmEmerald
+                                tint = colors.primary
                             )
                         }
                     },
@@ -668,15 +719,15 @@ private fun QueueItemEditorDialog(
                         .testTag("queue_editor_answers_input"),
                     shape = RoundedCornerShape(12.dp),
                     colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = PalmEmerald,
-                        unfocusedBorderColor = SandBorder
+                        focusedBorderColor = colors.primary,
+                        unfocusedBorderColor = colors.outline
                     )
                 )
 
                 Text(
                     text = if (maskInput) "الكتابة مخفية لحمايتك أثناء البث." else "حتى 10 صيغ مقبولة لنفس السؤال.",
                     style = MaterialTheme.typography.bodySmall,
-                    color = if (maskInput) CamelGoldDeep else UmberSecondary
+                    color = if (maskInput) colors.secondary else colors.onSurfaceVariant
                 )
             }
         },
@@ -684,7 +735,7 @@ private fun QueueItemEditorDialog(
             Button(
                 onClick = { onSave(promptLabel, answersInput) },
                 enabled = parsedVariants.isNotEmpty(),
-                colors = ButtonDefaults.buttonColors(containerColor = PalmEmerald, contentColor = OnEmerald),
+                colors = ButtonDefaults.buttonColors(containerColor = colors.primary, contentColor = colors.onPrimary),
                 modifier = Modifier.testTag("queue_editor_save_button")
             ) {
                 Text("حفظ آمن", style = MaterialTheme.typography.labelLarge)
@@ -692,7 +743,7 @@ private fun QueueItemEditorDialog(
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text("إلغاء", color = UmberSecondary)
+                Text("إلغاء", color = colors.onSurfaceVariant)
             }
         }
     )

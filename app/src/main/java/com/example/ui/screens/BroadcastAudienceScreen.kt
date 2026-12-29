@@ -27,6 +27,7 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.SkipNext
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -54,24 +55,26 @@ import com.example.domain.AudiencePresentation
 import com.example.ui.components.PublicWinnersShowcase
 import com.example.ui.components.TaraqqubTactileButton
 import com.example.ui.theme.CamelGold
+import com.example.ui.theme.CamelGoldDeep
 import com.example.ui.theme.LogoRibbonStageBackdrop
 import com.example.ui.theme.NightBorder
 import com.example.ui.theme.NightCopper
+import com.example.ui.theme.NightDivider
 import com.example.ui.theme.NightInk
 import com.example.ui.theme.NightInkMuted
 import com.example.ui.theme.NightPrimary
 import com.example.ui.theme.NightSurface
-import com.example.ui.theme.OchreWarning
+import com.example.ui.theme.NightWarning
 import com.example.ui.theme.OnEmerald
 import com.example.ui.theme.PalmEmerald
-import com.example.ui.theme.ReadexProFont
 import com.example.ui.theme.StageDeepBottom
 import com.example.ui.theme.StageDeepMid
 import com.example.ui.theme.StageDeepTop
+import com.example.ui.theme.TabularNumericStyle
 import java.io.File
 
 /**
- * Dedicated broadcast-safe audience scoreboard screen.
+ * Museum-grade midnight broadcast scoreboard for public viewers.
  * Consumes ONLY AudiencePresentation so answers, emails, raw comments, and keys never appear here.
  */
 @Composable
@@ -115,7 +118,7 @@ fun BroadcastAudienceScreen(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(Color.Black.copy(alpha = presentation.backgroundDim.coerceIn(0.25f, 0.90f)))
+                    .background(Color.Black.copy(alpha = presentation.backgroundDim.coerceIn(0.30f, 0.90f)))
             )
         } else {
             LogoRibbonStageBackdrop(
@@ -133,7 +136,7 @@ fun BroadcastAudienceScreen(
                 .padding(horizontal = 18.dp, vertical = 14.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            // Top Brand & Exit Bar
+            // Top Brand & Exit Header
             Row(
                 modifier = Modifier
                     .widthIn(max = 680.dp)
@@ -146,7 +149,7 @@ fun BroadcastAudienceScreen(
                         .size(46.dp)
                         .clip(RoundedCornerShape(14.dp))
                         .background(NightSurface.copy(alpha = 0.85f))
-                        .border(1.4.dp, CamelGold.copy(alpha = 0.7f), RoundedCornerShape(14.dp)),
+                        .border(1.2.dp, CamelGold.copy(alpha = 0.72f), RoundedCornerShape(14.dp)),
                     contentAlignment = Alignment.Center
                 ) {
                     if (logoFile != null) {
@@ -170,13 +173,12 @@ fun BroadcastAudienceScreen(
                         text = presentation.brandName,
                         style = MaterialTheme.typography.titleLarge,
                         color = NightInk,
-                        fontWeight = FontWeight.Bold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
                         text = if (presentation.roundCounter.isNotBlank()) {
-                            "${presentation.roundLabel} • ${presentation.roundCounter}"
+                            "${presentation.roundLabel}  ·  ${presentation.roundCounter}"
                         } else {
                             presentation.roundLabel
                         },
@@ -189,12 +191,14 @@ fun BroadcastAudienceScreen(
 
                 Surface(
                     shape = CircleShape,
-                    color = NightSurface.copy(alpha = 0.82f),
-                    border = BorderStroke(1.dp, NightBorder)
+                    color = NightSurface.copy(alpha = 0.80f),
+                    border = BorderStroke(1.dp, NightBorder.copy(alpha = 0.7f))
                 ) {
                     IconButton(
                         onClick = onExit,
-                        modifier = Modifier.testTag("audience_exit_button")
+                        modifier = Modifier
+                            .size(48.dp)
+                            .testTag("audience_exit_button")
                     ) {
                         Icon(
                             imageVector = Icons.Filled.Close,
@@ -205,80 +209,59 @@ fun BroadcastAudienceScreen(
                 }
             }
 
-            Spacer(Modifier.height(14.dp))
+            Spacer(Modifier.height(12.dp))
 
-            // Status Strip (clearly indicates Simulation mode when active)
+            // Unboxed broadcast status readout separated by a fine hairline
             Row(
                 modifier = Modifier
                     .widthIn(max = 680.dp)
-                    .fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    .fillMaxWidth()
+                    .padding(horizontal = 2.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Surface(
-                    shape = CircleShape,
-                    color = when {
-                        presentation.isRunning -> NightPrimary.copy(alpha = 0.22f)
-                        presentation.isSaving -> NightCopper.copy(alpha = 0.22f)
-                        else -> NightSurface.copy(alpha = 0.78f)
-                    },
-                    border = BorderStroke(
-                        1.dp,
-                        when {
-                            presentation.isRunning -> NightPrimary.copy(alpha = 0.65f)
-                            presentation.isSaving -> NightCopper.copy(alpha = 0.65f)
-                            else -> NightBorder
-                        }
-                    )
-                ) {
+                val statusColor = when {
+                    presentation.isRunning -> NightPrimary
+                    presentation.isSaving -> NightCopper
+                    else -> NightInkMuted
+                }
+                Box(
+                    modifier = Modifier
+                        .size(8.dp)
+                        .background(statusColor, CircleShape)
+                )
+                Text(
+                    text = presentation.statusLabel,
+                    style = MaterialTheme.typography.labelLarge,
+                    color = NightInk,
+                    fontWeight = FontWeight.Bold
+                )
+                if (presentation.isSimulation) {
                     Text(
-                        text = presentation.statusLabel,
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
+                        text = "·  محاكاة",
                         style = MaterialTheme.typography.labelLarge,
-                        color = NightInk,
+                        color = NightWarning,
                         fontWeight = FontWeight.Bold
                     )
                 }
-
-                if (presentation.isSimulation) {
-                    Surface(
-                        shape = CircleShape,
-                        color = OchreWarning.copy(alpha = 0.26f),
-                        border = BorderStroke(1.dp, OchreWarning.copy(alpha = 0.78f))
-                    ) {
-                        Text(
-                            text = "محاكاة",
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = Color(0xFFFFD88A),
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
-                }
-
                 Spacer(Modifier.weight(1f))
-
                 if (presentation.winnerLimit > 0) {
-                    Surface(
-                        shape = CircleShape,
-                        color = NightSurface.copy(alpha = 0.80f),
-                        border = BorderStroke(1.dp, NightBorder)
-                    ) {
-                        Text(
-                            text = "${presentation.winners.size}/${presentation.winnerLimit}",
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = if (presentation.winnerLimitReached) CamelGold else NightInk,
-                            fontFamily = ReadexProFont,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
+                    Text(
+                        text = "${presentation.winners.size} / ${presentation.winnerLimit}",
+                        style = TabularNumericStyle,
+                        color = if (presentation.winnerLimitReached) NightCopper else NightInkMuted
+                    )
                 }
             }
 
-            Spacer(Modifier.height(16.dp))
+            HorizontalDivider(
+                color = NightDivider.copy(alpha = 0.75f),
+                modifier = Modifier
+                    .widthIn(max = 680.dp)
+                    .padding(top = 10.dp, bottom = 14.dp)
+            )
 
-            // Main Public Winners Area
+            // Hero Public Winners Scoreboard
             Column(
                 modifier = Modifier
                     .widthIn(max = 680.dp)
@@ -296,14 +279,14 @@ fun BroadcastAudienceScreen(
                 Spacer(Modifier.height(8.dp))
             }
 
-            // Minimal Live Control Dock
+            // Whisper-quiet Minimal Control Dock
             Surface(
                 modifier = Modifier
                     .widthIn(max = 680.dp)
                     .fillMaxWidth(),
-                shape = RoundedCornerShape(22.dp),
+                shape = RoundedCornerShape(20.dp),
                 color = NightSurface.copy(alpha = 0.88f),
-                border = BorderStroke(1.dp, NightBorder)
+                border = BorderStroke(1.dp, NightBorder.copy(alpha = 0.7f))
             ) {
                 Row(
                     modifier = Modifier
@@ -332,6 +315,7 @@ fun BroadcastAudienceScreen(
                             leadingIcon = Icons.Filled.CheckCircle,
                             containerColor = CamelGold,
                             contentColor = OnEmerald,
+                            lipColor = CamelGoldDeep,
                             height = 50.dp,
                             modifier = Modifier
                                 .weight(1f)
@@ -343,9 +327,9 @@ fun BroadcastAudienceScreen(
                             text = "التالي",
                             onClick = onNext,
                             leadingIcon = Icons.Filled.SkipNext,
-                            containerColor = NightPrimary.copy(alpha = 0.24f),
+                            containerColor = NightPrimary.copy(alpha = 0.22f),
                             contentColor = NightInk,
-                            borderColor = NightPrimary.copy(alpha = 0.55f),
+                            borderColor = NightPrimary.copy(alpha = 0.45f),
                             height = 50.dp,
                             modifier = Modifier
                                 .weight(1f)

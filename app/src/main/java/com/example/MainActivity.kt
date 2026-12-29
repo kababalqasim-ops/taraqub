@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.ContextWrapper
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.view.WindowManager
 import android.widget.Toast
@@ -43,6 +44,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -79,14 +81,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -118,9 +122,6 @@ import com.example.ui.screens.LiveBoardScreen
 import com.example.ui.screens.QueueScreen
 import com.example.ui.screens.SettingsScreen
 import com.example.ui.state.LiveSessionViewModel
-import com.example.ui.theme.CamelGoldDeep
-import com.example.ui.theme.CamelGoldSoft
-import com.example.ui.theme.PalmEmerald
 import com.example.ui.theme.TaraqqubTheme
 import com.google.firebase.Firebase
 import com.google.firebase.FirebaseApp
@@ -159,6 +160,9 @@ class MainActivity : ComponentActivity() {
                 android.graphics.Color.TRANSPARENT
             )
         )
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            window.isNavigationBarContrastEnforced = false
+        }
         setContent {
             val securePrefs = remember { SecurePrefs(applicationContext) }
             var appearance by remember { mutableStateOf(securePrefs.getAppearance()) }
@@ -239,8 +243,10 @@ private fun TaraqqubAppRoot(
     DisposableEffect(verifiedUser == null, consentAccepted, isAppDark) {
         val window = context.findActivity()?.window
         if (window != null) {
+            val controller = WindowInsetsControllerCompat(window, view)
             val useDarkTop = !consentAccepted || verifiedUser == null || isAppDark
-            WindowInsetsControllerCompat(window, view).isAppearanceLightStatusBars = !useDarkTop
+            controller.isAppearanceLightStatusBars = !useDarkTop
+            controller.isAppearanceLightNavigationBars = !isAppDark
         }
         onDispose {}
     }
@@ -334,7 +340,6 @@ private fun TaraqqubAuthenticatedShell(
     val roundsLoading = roundsUiState is UiState.Loading
     val roundsError = (roundsUiState as? UiState.Error)?.message
 
-    // Apply optional hardware FLAG_SECURE screenshot/recording protection live
     DisposableEffect(liveState.screenPrivacyEnabled) {
         val window = context.findActivity()?.window
         if (liveState.screenPrivacyEnabled) {
@@ -347,7 +352,6 @@ private fun TaraqqubAuthenticatedShell(
         }
     }
 
-    // Keep screen awake during active live sessions or auto-reconnect
     val keepScreenOn = audienceMode ||
         liveState.roundRunning ||
         liveState.connectionStatus == LiveConnectionStatus.CONNECTED_LIVE ||
@@ -376,23 +380,21 @@ private fun TaraqqubAuthenticatedShell(
         else currentDest = TaraqqubDestination.LIVE
     }
 
-    // Edge-to-edge status bar contrast
     val view = LocalView.current
     val isDarkTop = audienceMode || currentDest == TaraqqubDestination.LIVE || isAppDark
-    DisposableEffect(isDarkTop) {
+    val isDarkBottom = audienceMode || isAppDark
+    DisposableEffect(isDarkTop, isDarkBottom) {
         val window = context.findActivity()?.window
         if (window != null) {
-            WindowInsetsControllerCompat(window, view).isAppearanceLightStatusBars = !isDarkTop
+            val controller = WindowInsetsControllerCompat(window, view)
+            controller.isAppearanceLightStatusBars = !isDarkTop
+            controller.isAppearanceLightNavigationBars = !isDarkBottom
         }
         onDispose {}
     }
 
     if (audienceMode) {
-        val presentation = remember(
-            liveState,
-            queueItems,
-            profile
-        ) {
+        val presentation = remember(liveState, queueItems, profile) {
             buildAudiencePresentation(
                 state = liveState,
                 queue = queueItems,
@@ -427,7 +429,7 @@ private fun TaraqqubAuthenticatedShell(
                     hostState = snackbarHostState,
                     modifier = Modifier
                         .navigationBarsPadding()
-                        .padding(bottom = if (useNavigationRail) 12.dp else 88.dp)
+                        .padding(bottom = if (useNavigationRail) 12.dp else 86.dp)
                 )
             }
         ) { innerPadding ->
@@ -442,6 +444,7 @@ private fun TaraqqubAuthenticatedShell(
                             containerColor = colors.surface,
                             modifier = Modifier.windowInsetsPadding(WindowInsets.navigationBars)
                         ) {
+                            Spacer(Modifier.height(12.dp))
                             TaraqqubDestination.entries.forEach { dest ->
                                 val selected = currentDest == dest
                                 NavigationRailItem(
@@ -455,9 +458,9 @@ private fun TaraqqubAuthenticatedShell(
                                     },
                                     label = { Text(dest.label) },
                                     colors = NavigationRailItemDefaults.colors(
-                                        selectedIconColor = CamelGoldDeep,
+                                        selectedIconColor = colors.onSecondaryContainer,
                                         selectedTextColor = colors.primary,
-                                        indicatorColor = CamelGoldSoft,
+                                        indicatorColor = colors.secondaryContainer,
                                         unselectedIconColor = colors.onSurfaceVariant,
                                         unselectedTextColor = colors.onSurfaceVariant
                                     ),
@@ -470,8 +473,8 @@ private fun TaraqqubAuthenticatedShell(
                     AnimatedContent(
                         targetState = currentDest,
                         transitionSpec = {
-                            (fadeIn(tween(220)) + slideInVertically(tween(240)) { it / 28 }) togetherWith
-                                fadeOut(tween(150))
+                            (fadeIn(tween(180)) + slideInVertically(tween(200)) { it / 32 }) togetherWith
+                                fadeOut(tween(120))
                         },
                         label = "tab_transition",
                         modifier = Modifier
@@ -584,7 +587,6 @@ private fun TaraqqubAuthenticatedShell(
                     }
                 }
 
-                // Airy Floating Pill Bottom Navigation Bar with clear visible Arabic labels
                 if (!useNavigationRail) {
                     FloatingPillBottomBar(
                         currentDest = currentDest,
@@ -592,7 +594,7 @@ private fun TaraqqubAuthenticatedShell(
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
                             .navigationBarsPadding()
-                            .padding(horizontal = 16.dp, vertical = 12.dp)
+                            .padding(horizontal = 16.dp, vertical = 10.dp)
                     )
                 }
             }
@@ -609,67 +611,72 @@ private fun FloatingPillBottomBar(
     val colors = MaterialTheme.colorScheme
     Surface(
         modifier = modifier
+            .widthIn(max = 520.dp)
             .fillMaxWidth()
-            .heightIn(min = 66.dp)
+            .heightIn(min = 62.dp)
             .shadow(
-                elevation = 14.dp,
-                shape = RoundedCornerShape(30.dp),
-                ambientColor = PalmEmerald.copy(alpha = 0.18f),
-                spotColor = PalmEmerald.copy(alpha = 0.18f)
+                elevation = 10.dp,
+                shape = RoundedCornerShape(24.dp),
+                ambientColor = colors.primary.copy(alpha = 0.14f),
+                spotColor = colors.primary.copy(alpha = 0.14f)
             ),
-        shape = RoundedCornerShape(30.dp),
+        shape = RoundedCornerShape(24.dp),
         color = colors.surface.copy(alpha = 0.98f),
-        border = BorderStroke(1.dp, colors.outline)
+        border = BorderStroke(1.dp, colors.outlineVariant)
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 6.dp, vertical = 6.dp),
+                .padding(horizontal = 6.dp, vertical = 5.dp),
             horizontalArrangement = Arrangement.SpaceEvenly,
             verticalAlignment = Alignment.CenterVertically
         ) {
             TaraqqubDestination.entries.forEach { dest ->
-                val selected = currentDest == dest
+                val isSelected = currentDest == dest
                 val bgColor by animateColorAsState(
-                    targetValue = if (selected) CamelGoldSoft else Color.Transparent,
-                    animationSpec = tween(220),
-                    label = "pill_bg"
+                    targetValue = if (isSelected) colors.secondaryContainer else Color.Transparent,
+                    animationSpec = tween(180),
+                    label = "pill_bg_${dest.name}"
                 )
                 val iconTint by animateColorAsState(
-                    targetValue = if (selected) CamelGoldDeep else colors.onSurfaceVariant,
-                    animationSpec = tween(200),
-                    label = "pill_tint"
+                    targetValue = if (isSelected) colors.onSecondaryContainer else colors.onSurfaceVariant,
+                    animationSpec = tween(160),
+                    label = "pill_tint_${dest.name}"
                 )
                 val iconScale by animateFloatAsState(
-                    targetValue = if (selected) 1.06f else 1f,
+                    targetValue = if (isSelected) 1.06f else 1f,
                     animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy),
-                    label = "pill_scale"
+                    label = "pill_scale_${dest.name}"
                 )
                 Column(
                     modifier = Modifier
                         .weight(1f)
-                        .heightIn(min = 50.dp)
-                        .clip(RoundedCornerShape(22.dp))
+                        .heightIn(min = 48.dp)
+                        .clip(RoundedCornerShape(18.dp))
                         .background(bgColor)
                         .clickable { onSelect(dest) }
+                        .semantics { selected = isSelected }
                         .padding(vertical = 5.dp, horizontal = 4.dp)
                         .testTag(dest.routeTag),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically)
                 ) {
                     Icon(
-                        imageVector = if (selected) dest.selectedIcon else dest.unselectedIcon,
-                        contentDescription = dest.label,
+                        imageVector = if (isSelected) dest.selectedIcon else dest.unselectedIcon,
+                        contentDescription = null,
                         tint = iconTint,
                         modifier = Modifier
                             .size(21.dp)
-                            .scale(iconScale)
+                            .graphicsLayer {
+                                scaleX = iconScale
+                                scaleY = iconScale
+                            }
                     )
                     Text(
                         text = dest.label,
                         style = MaterialTheme.typography.labelSmall,
                         color = iconTint,
-                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -692,8 +699,10 @@ private fun FirebaseNotConfiguredScreen() {
         contentAlignment = Alignment.Center
     ) {
         Surface(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(24.dp),
+            modifier = Modifier
+                .widthIn(max = 460.dp)
+                .fillMaxWidth(),
+            shape = RoundedCornerShape(22.dp),
             color = colors.surface,
             border = BorderStroke(1.dp, colors.outline)
         ) {
@@ -706,22 +715,21 @@ private fun FirebaseNotConfiguredScreen() {
             ) {
                 Box(
                     modifier = Modifier
-                        .size(56.dp)
-                        .background(CamelGoldSoft, CircleShape),
+                        .size(54.dp)
+                        .background(colors.secondaryContainer, CircleShape),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         imageVector = Icons.Filled.Settings,
                         contentDescription = null,
-                        tint = CamelGoldDeep,
-                        modifier = Modifier.size(28.dp)
+                        tint = colors.onSecondaryContainer,
+                        modifier = Modifier.size(26.dp)
                     )
                 }
                 Text(
                     text = "إعداد Firebase غير مكتمل",
                     style = MaterialTheme.typography.titleLarge,
                     color = colors.onSurface,
-                    fontWeight = FontWeight.Bold,
                     textAlign = TextAlign.Center
                 )
                 Text(

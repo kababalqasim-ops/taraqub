@@ -1,10 +1,12 @@
 package com.example.ui.theme
 
-import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.shape.GenericShape
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
@@ -14,11 +16,9 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
 /**
- * Custom architectural shapes derived directly from Taraqqub's official Iraqi logo:
- * - Slanted rising ribbon cards (mirroring the ascending stacked layers of the emblem)
- * - Sweeping asymmetric Midnight Tigris Lapis broadcast stage floor
+ * Custom architectural shapes inspired by the Taraqqub Malwiya emblem and Tigris River horizon.
  */
-fun slantedCardShape(slantPx: Float = 26f, cornerPx: Float = 36f): Shape = GenericShape { size, _ ->
+fun slantedCardShape(slantPx: Float = 24f, cornerPx: Float = 32f): Shape = GenericShape { size, _ ->
     val w = size.width
     val h = size.height
     val c = cornerPx.coerceAtMost(minOf(w, h) * 0.2f)
@@ -35,23 +35,24 @@ fun slantedCardShape(slantPx: Float = 26f, cornerPx: Float = 36f): Shape = Gener
     close()
 }
 
-fun stageBottomArcShape(curveDp: Dp = 28.dp): Shape = GenericShape { size, _ ->
+fun stageBottomArcShape(curveDp: Dp = 24.dp): Shape = GenericShape { size, _ ->
     val w = size.width
     val h = size.height
-    val dip = (curveDp.value * 2.6f).coerceAtMost(h * 0.22f)
+    val dip = (curveDp.value * 2.2f).coerceAtMost(h * 0.18f)
     moveTo(0f, 0f)
     lineTo(w, 0f)
-    lineTo(w, h - dip * 0.35f)
+    lineTo(w, h - dip * 0.28f)
     cubicTo(
-        w * 0.68f, h,
-        w * 0.28f, h - dip * 1.1f,
-        0f, h - dip * 0.15f
+        w * 0.72f, h,
+        w * 0.30f, h - dip * 0.92f,
+        0f, h - dip * 0.12f
     )
     close()
 }
 
 /**
- * Subtle geometric ribbon watermark echoing the user's official Taraqqub logo silhouette.
+ * Zero-allocation architectural Tigris/Malwiya ribbon texture cached via Modifier.drawWithCache.
+ * Replaces standalone Canvas allocations for calm, museum-grade broadcast backdrops.
  */
 @Composable
 fun LogoRibbonStageBackdrop(
@@ -59,41 +60,45 @@ fun LogoRibbonStageBackdrop(
     lineColor: Color = OnEmerald,
     modifier: Modifier = Modifier
 ) {
-    Canvas(modifier = modifier) {
-        val w = size.width
-        val h = size.height
+    Spacer(
+        modifier = modifier.drawWithCache {
+            val w = size.width
+            val h = size.height
+            val minDim = minOf(w, h)
 
-        // Lower sweeping ivory ribbon arc (subtle architectural texture)
-        val band1 = Path().apply {
-            moveTo(-w * 0.08f, h * 0.92f)
-            cubicTo(w * 0.35f, h * 0.80f, w * 0.72f, h * 0.56f, w * 1.08f, h * 0.28f)
+            val primaryBand = Path().apply {
+                moveTo(-w * 0.10f, h * 0.94f)
+                cubicTo(w * 0.32f, h * 0.80f, w * 0.68f, h * 0.50f, w * 1.12f, h * 0.18f)
+            }
+            val secondaryBand = Path().apply {
+                moveTo(-w * 0.06f, h * 0.64f)
+                cubicTo(w * 0.28f, h * 0.52f, w * 0.62f, h * 0.26f, w * 1.08f, -h * 0.04f)
+            }
+            val hairLineArc = Path().apply {
+                moveTo(-w * 0.04f, h * 0.78f)
+                cubicTo(w * 0.34f, h * 0.64f, w * 0.70f, h * 0.36f, w * 1.06f, h * 0.08f)
+            }
+            val copperGlow = Brush.radialGradient(
+                colors = listOf(accentColor.copy(alpha = 0.20f), Color.Transparent),
+                center = Offset(w * 0.10f, h * 0.16f),
+                radius = minDim * 0.42f
+            )
+            val tealGlow = Brush.radialGradient(
+                colors = listOf(Color(0xFF1F635D).copy(alpha = 0.28f), Color.Transparent),
+                center = Offset(w * 0.88f, h * 0.24f),
+                radius = minDim * 0.52f
+            )
+            val stroke1 = Stroke(width = (h * 0.10f).coerceAtLeast(12f), cap = StrokeCap.Round)
+            val stroke2 = Stroke(width = (h * 0.055f).coerceAtLeast(6f), cap = StrokeCap.Round)
+            val strokeHair = Stroke(width = 1.2f, cap = StrokeCap.Round)
+
+            onDrawBehind {
+                drawRect(brush = tealGlow)
+                drawRect(brush = copperGlow)
+                drawPath(path = primaryBand, color = lineColor.copy(alpha = 0.036f), style = stroke1)
+                drawPath(path = secondaryBand, color = lineColor.copy(alpha = 0.025f), style = stroke2)
+                drawPath(path = hairLineArc, color = accentColor.copy(alpha = 0.14f), style = strokeHair)
+            }
         }
-        drawPath(
-            path = band1,
-            color = lineColor.copy(alpha = 0.045f),
-            style = Stroke(width = h * 0.12f, cap = StrokeCap.Round)
-        )
-
-        val band2 = Path().apply {
-            moveTo(-w * 0.05f, h * 0.62f)
-            cubicTo(w * 0.28f, h * 0.50f, w * 0.64f, h * 0.30f, w * 1.05f, h * 0.02f)
-        }
-        drawPath(
-            path = band2,
-            color = lineColor.copy(alpha = 0.032f),
-            style = Stroke(width = h * 0.075f, cap = StrokeCap.Round)
-        )
-
-        // Subtle terracotta summit beacon accent in far upper corner
-        drawCircle(
-            color = accentColor.copy(alpha = 0.16f),
-            radius = minOf(w, h) * 0.18f,
-            center = Offset(w * 0.08f, h * 0.16f)
-        )
-        drawCircle(
-            color = accentColor.copy(alpha = 0.28f),
-            radius = minOf(w, h) * 0.045f,
-            center = Offset(w * 0.16f, h * 0.22f)
-        )
-    }
+    )
 }

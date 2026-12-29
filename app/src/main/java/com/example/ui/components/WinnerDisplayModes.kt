@@ -2,6 +2,8 @@ package com.example.ui.components
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -39,16 +41,21 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -63,9 +70,10 @@ import com.example.data.model.WinnerDisplayMode
 import com.example.domain.PublicWinnerItem
 import com.example.ui.theme.CamelGold
 import com.example.ui.theme.CamelGoldDeep
-import com.example.ui.theme.CamelGoldSoft
 import com.example.ui.theme.NightBorder
 import com.example.ui.theme.NightCopper
+import com.example.ui.theme.NightCopperSoft
+import com.example.ui.theme.NightDivider
 import com.example.ui.theme.NightInk
 import com.example.ui.theme.NightInkMuted
 import com.example.ui.theme.NightPrimary
@@ -74,10 +82,9 @@ import com.example.ui.theme.NightSurfaceAlt
 import com.example.ui.theme.OnEmerald
 import com.example.ui.theme.PalmEmerald
 import com.example.ui.theme.RankBronze
-import com.example.ui.theme.RankBronzeSoft
 import com.example.ui.theme.RankSilver
-import com.example.ui.theme.RankSilverSoft
 import com.example.ui.theme.ReadexProFont
+import com.example.ui.theme.TabularNumericStyle
 
 private fun resolveEffectiveWinnerMode(mode: WinnerDisplayMode, count: Int): WinnerDisplayMode {
     if (mode != WinnerDisplayMode.AUTO_SIZE) return mode
@@ -90,8 +97,7 @@ private fun resolveEffectiveWinnerMode(mode: WinnerDisplayMode, count: Int): Win
 }
 
 /**
- * Horizontally scrollable winner layout switcher supporting all 6 display modes
- * without clipping on narrow phones or larger font scales.
+ * Calm, single-level segmented switcher for all 6 winner broadcast layouts.
  */
 @Composable
 fun WinnerModeSwitcher(
@@ -100,70 +106,71 @@ fun WinnerModeSwitcher(
     modifier: Modifier = Modifier
 ) {
     val colors = MaterialTheme.colorScheme
-    Surface(
-        modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(16.dp),
-        color = colors.surface,
-        border = BorderStroke(1.dp, colors.outline)
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(colors.surfaceVariant.copy(alpha = 0.72f))
+            .horizontalScroll(rememberScrollState())
+            .padding(4.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp)
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState())
-                .padding(4.dp),
-            horizontalArrangement = Arrangement.spacedBy(4.dp)
-        ) {
-            WinnerDisplayMode.entries.forEach { mode ->
-                val selected = mode == selectedMode
-                val bg by animateColorAsState(
-                    targetValue = if (selected) colors.primary else Color.Transparent,
-                    animationSpec = tween(200),
-                    label = "mode_bg_${mode.name}"
-                )
-                val fg by animateColorAsState(
-                    targetValue = if (selected) colors.onPrimary else colors.onSurfaceVariant,
-                    animationSpec = tween(180),
-                    label = "mode_fg_${mode.name}"
-                )
-                val icon: ImageVector = when (mode) {
-                    WinnerDisplayMode.PYRAMID -> Icons.Filled.Leaderboard
-                    WinnerDisplayMode.SEQUENCE -> Icons.Filled.FormatListNumbered
-                    WinnerDisplayMode.CHAMPION -> Icons.Filled.Star
-                    WinnerDisplayMode.GRID -> Icons.Filled.GridView
-                    WinnerDisplayMode.STRIP -> Icons.Filled.ViewStream
-                    WinnerDisplayMode.AUTO_SIZE -> Icons.Filled.AutoAwesome
-                }
+        WinnerDisplayMode.entries.forEach { mode ->
+            val isSelected = mode == selectedMode
+            val bg by animateColorAsState(
+                targetValue = if (isSelected) colors.surface else Color.Transparent,
+                animationSpec = tween(180),
+                label = "mode_bg_${mode.name}"
+            )
+            val fg by animateColorAsState(
+                targetValue = if (isSelected) colors.primary else colors.onSurfaceVariant,
+                animationSpec = tween(160),
+                label = "mode_fg_${mode.name}"
+            )
+            val icon: ImageVector = when (mode) {
+                WinnerDisplayMode.PYRAMID -> Icons.Filled.Leaderboard
+                WinnerDisplayMode.SEQUENCE -> Icons.Filled.FormatListNumbered
+                WinnerDisplayMode.CHAMPION -> Icons.Filled.Star
+                WinnerDisplayMode.GRID -> Icons.Filled.GridView
+                WinnerDisplayMode.STRIP -> Icons.Filled.ViewStream
+                WinnerDisplayMode.AUTO_SIZE -> Icons.Filled.AutoAwesome
+            }
 
-                Box(
-                    modifier = Modifier
-                        .height(48.dp)
-                        .widthIn(min = 78.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(bg)
-                        .clickable { onSelectMode(mode) }
-                        .padding(horizontal = 12.dp)
-                        .testTag("winner_mode_${mode.name.lowercase()}"),
-                    contentAlignment = Alignment.Center
+            Box(
+                modifier = Modifier
+                    .height(48.dp)
+                    .widthIn(min = 76.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(bg)
+                    .border(
+                        width = if (isSelected) 1.dp else 0.dp,
+                        color = if (isSelected) colors.outlineVariant else Color.Transparent,
+                        shape = RoundedCornerShape(10.dp)
+                    )
+                    .clickable { onSelectMode(mode) }
+                    .semantics { selected = isSelected }
+                    .padding(horizontal = 12.dp)
+                    .testTag("winner_mode_${mode.name.lowercase()}"),
+                contentAlignment = Alignment.Center
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp)
-                    ) {
-                        Icon(
-                            imageVector = icon,
-                            contentDescription = mode.label,
-                            tint = fg,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Text(
-                            text = mode.label,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = fg,
-                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = null,
+                        tint = fg,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Text(
+                        text = mode.label,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = fg,
+                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
             }
         }
@@ -177,13 +184,15 @@ fun WinnersShowcase(
     showAvatars: Boolean,
     modifier: Modifier = Modifier
 ) {
-    val publicItems = winners.map {
-        PublicWinnerItem(
-            rank = it.rank,
-            displayName = it.displayName,
-            avatarUrl = it.avatarUrl,
-            deltaFromStartMs = it.deltaFromStartMs
-        )
+    val publicItems = remember(winners) {
+        winners.map {
+            PublicWinnerItem(
+                rank = it.rank,
+                displayName = it.displayName,
+                avatarUrl = it.avatarUrl,
+                deltaFromStartMs = it.deltaFromStartMs
+            )
+        }
     }
     PublicWinnersShowcase(
         winners = publicItems,
@@ -195,7 +204,7 @@ fun WinnersShowcase(
 }
 
 /**
- * Shared viewer-safe winners display used by both the creator board and BroadcastAudienceScreen.
+ * Broadcast-grade viewer-safe winners scoreboard shared by LiveBoardScreen and BroadcastAudienceScreen.
  */
 @Composable
 fun PublicWinnersShowcase(
@@ -208,41 +217,17 @@ fun PublicWinnersShowcase(
     val effectiveMode = resolveEffectiveWinnerMode(displayMode, winners.size)
     AnimatedContent(
         targetState = effectiveMode,
-        transitionSpec = { fadeIn(tween(220)) togetherWith fadeOut(tween(140)) },
+        transitionSpec = { fadeIn(tween(200)) togetherWith fadeOut(tween(120)) },
         label = "winners_display_mode_switch",
         modifier = modifier
     ) { mode ->
         when (mode) {
-            WinnerDisplayMode.PYRAMID -> PublicPyramidWinners(
-                winners = winners,
-                showAvatars = showAvatars,
-                onDarkStage = onDarkStage
-            )
-            WinnerDisplayMode.SEQUENCE -> NumberedSequenceWinners(
-                winners = winners,
-                showAvatars = showAvatars,
-                onDarkStage = onDarkStage
-            )
-            WinnerDisplayMode.CHAMPION -> ChampionSpotlightWinners(
-                winners = winners,
-                showAvatars = showAvatars,
-                onDarkStage = onDarkStage
-            )
-            WinnerDisplayMode.GRID -> BroadcastGridWinners(
-                winners = winners,
-                showAvatars = showAvatars,
-                onDarkStage = onDarkStage
-            )
-            WinnerDisplayMode.STRIP -> StripWinners(
-                winners = winners,
-                showAvatars = showAvatars,
-                onDarkStage = onDarkStage
-            )
-            WinnerDisplayMode.AUTO_SIZE -> NumberedSequenceWinners(
-                winners = winners,
-                showAvatars = showAvatars,
-                onDarkStage = onDarkStage
-            )
+            WinnerDisplayMode.PYRAMID -> PublicPyramidWinners(winners, showAvatars, onDarkStage)
+            WinnerDisplayMode.SEQUENCE -> NumberedSequenceWinners(winners, showAvatars, onDarkStage)
+            WinnerDisplayMode.CHAMPION -> ChampionSpotlightWinners(winners, showAvatars, onDarkStage)
+            WinnerDisplayMode.GRID -> BroadcastGridWinners(winners, showAvatars, onDarkStage)
+            WinnerDisplayMode.STRIP -> StripWinners(winners, showAvatars, onDarkStage)
+            WinnerDisplayMode.AUTO_SIZE -> NumberedSequenceWinners(winners, showAvatars, onDarkStage)
         }
     }
 }
@@ -255,9 +240,8 @@ private data class ShowcasePalette(
     val ink: Color,
     val mutedInk: Color,
     val accent: Color,
-    val accentSoft: Color,
-    val secondary: Color,
-    val secondarySoft: Color
+    val copper: Color,
+    val copperSoft: Color
 )
 
 @Composable
@@ -265,30 +249,53 @@ private fun rememberShowcasePalette(onDarkStage: Boolean): ShowcasePalette {
     val colors = MaterialTheme.colorScheme
     return if (onDarkStage) {
         ShowcasePalette(
-            cardBg = NightSurface.copy(alpha = 0.84f),
-            cardAltBg = NightSurfaceAlt.copy(alpha = 0.86f),
-            border = NightBorder.copy(alpha = 0.85f),
-            divider = NightBorder.copy(alpha = 0.65f),
+            cardBg = NightSurface.copy(alpha = 0.86f),
+            cardAltBg = NightSurfaceAlt.copy(alpha = 0.84f),
+            border = NightBorder.copy(alpha = 0.72f),
+            divider = NightDivider.copy(alpha = 0.85f),
             ink = NightInk,
             mutedInk = NightInkMuted,
             accent = NightPrimary,
-            accentSoft = NightPrimary.copy(alpha = 0.16f),
-            secondary = NightCopper,
-            secondarySoft = NightCopper.copy(alpha = 0.20f)
+            copper = NightCopper,
+            copperSoft = NightCopperSoft
         )
     } else {
         ShowcasePalette(
             cardBg = colors.surface,
-            cardAltBg = colors.surfaceVariant.copy(alpha = 0.68f),
+            cardAltBg = colors.surfaceVariant.copy(alpha = 0.56f),
             border = colors.outline,
-            divider = colors.outlineVariant.copy(alpha = 0.72f),
+            divider = colors.outlineVariant,
             ink = colors.onSurface,
             mutedInk = colors.onSurfaceVariant,
             accent = colors.primary,
-            accentSoft = colors.primaryContainer.copy(alpha = 0.65f),
-            secondary = CamelGoldDeep,
-            secondarySoft = CamelGoldSoft
+            copper = colors.secondary,
+            copperSoft = colors.secondaryContainer
         )
+    }
+}
+
+/**
+ * Bounded per-winner entrance animation (copper arrival cue without replaying the whole stage).
+ */
+@Composable
+private fun WinnerArrivalCue(
+    winnerKey: String?,
+    content: @Composable () -> Unit
+) {
+    val progress = remember(winnerKey) { Animatable(if (winnerKey == null) 1f else 0f) }
+    LaunchedEffect(winnerKey) {
+        if (winnerKey != null) {
+            progress.animateTo(1f, tween(durationMillis = 280, easing = FastOutSlowInEasing))
+        }
+    }
+    Box(
+        modifier = Modifier.graphicsLayer {
+            val p = progress.value
+            alpha = 0.25f + 0.75f * p
+            translationY = (1f - p) * 10f * density
+        }
+    ) {
+        content()
     }
 }
 
@@ -305,58 +312,39 @@ private fun PublicPyramidWinners(
 
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(24.dp),
+        shape = RoundedCornerShape(20.dp),
         color = palette.cardBg,
-        border = BorderStroke(1.dp, palette.border),
-        shadowElevation = if (onDarkStage) 0.dp else 2.dp
+        border = BorderStroke(1.dp, palette.border)
     ) {
-        Column(modifier = Modifier.padding(top = 18.dp, bottom = 10.dp)) {
+        Column(modifier = Modifier.padding(top = 20.dp, bottom = 10.dp)) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 12.dp),
+                    .padding(horizontal = 14.dp),
                 verticalAlignment = Alignment.Bottom,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 PublicPodiumColumn(second, 2, showAvatars, palette, onDarkStage, Modifier.weight(1f))
-                PublicPodiumColumn(first, 1, showAvatars, palette, onDarkStage, Modifier.weight(1.15f))
+                PublicPodiumColumn(first, 1, showAvatars, palette, onDarkStage, Modifier.weight(1.16f))
                 PublicPodiumColumn(third, 3, showAvatars, palette, onDarkStage, Modifier.weight(1f))
             }
 
             if (winners.size > 3) {
-                Spacer(Modifier.height(10.dp))
+                Spacer(Modifier.height(14.dp))
                 HorizontalDivider(color = palette.divider)
                 val extras = winners.drop(3).take(12)
                 extras.forEachIndexed { idx, w ->
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        RankNumberBadge(rank = w.rank, size = 28.dp)
-                        if (showAvatars) {
-                            WinnerCircleAvatar(w.avatarUrl, w.displayName, rankAccentColor(w.rank), 32.dp)
-                        }
-                        Text(
-                            text = w.displayName,
-                            style = MaterialTheme.typography.titleMedium,
-                            color = palette.ink,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f)
-                        )
-                        Text(
-                            text = formatDeltaSeconds(w.deltaFromStartMs),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = palette.secondary,
-                            fontFamily = ReadexProFont,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
+                    WinnerRowItem(
+                        winner = w,
+                        showAvatars = showAvatars,
+                        palette = palette,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 11.dp)
+                    )
                     if (idx < extras.lastIndex) {
-                        HorizontalDivider(color = palette.divider, modifier = Modifier.padding(horizontal = 16.dp))
+                        HorizontalDivider(
+                            color = palette.divider,
+                            modifier = Modifier.padding(horizontal = 16.dp)
+                        )
                     }
                 }
             }
@@ -375,26 +363,24 @@ private fun PublicPodiumColumn(
 ) {
     val isFirst = rank == 1
     val pedestalHeight = when {
-        winner != null && isFirst -> 136.dp
-        winner != null && rank == 2 -> 108.dp
-        winner != null -> 94.dp
-        isFirst -> 112.dp
-        rank == 2 -> 94.dp
-        else -> 86.dp
+        winner != null && isFirst -> 124.dp
+        winner != null && rank == 2 -> 98.dp
+        winner != null -> 86.dp
+        isFirst -> 106.dp
+        rank == 2 -> 86.dp
+        else -> 76.dp
     }
     val ringColor = rankAccentColor(rank)
     val pedestalBrush = when {
-        isFirst -> Brush.verticalGradient(listOf(CamelGold, Color(0xFFBC4224)))
-        onDarkStage && rank == 2 -> Brush.verticalGradient(listOf(Color(0xFF2B3E5A), Color(0xFF1A293F)))
-        onDarkStage -> Brush.verticalGradient(listOf(Color(0xFF423128), Color(0xFF281E1A)))
-        rank == 2 -> Brush.verticalGradient(listOf(RankSilverSoft, Color(0xFFD5DCE6)))
-        else -> Brush.verticalGradient(listOf(RankBronzeSoft, Color(0xFFE5CFC0)))
+        isFirst -> Brush.verticalGradient(listOf(CamelGold, CamelGoldDeep))
+        onDarkStage && rank == 2 -> Brush.verticalGradient(listOf(Color(0xFF213D47), Color(0xFF152931)))
+        onDarkStage -> Brush.verticalGradient(listOf(Color(0xFF3A2922), Color(0xFF251A16)))
+        else -> Brush.verticalGradient(listOf(palette.cardAltBg, palette.cardAltBg.copy(alpha = 0.8f)))
     }
-    val avatarSize = if (isFirst) 58.dp else 46.dp
-    val pedestalTextColor = when {
+    val avatarSize = if (isFirst) 58.dp else 44.dp
+    val textColor = when {
         isFirst -> OnEmerald
-        onDarkStage -> NightInk
-        else -> Color(0xFF142136)
+        else -> palette.ink
     }
 
     Column(
@@ -415,14 +401,14 @@ private fun PublicPodiumColumn(
                         modifier = Modifier
                             .size(avatarSize)
                             .background(palette.cardAltBg, CircleShape)
-                            .border(2.5.dp, ringColor, CircleShape),
+                            .border(2.dp, ringColor, CircleShape),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
                             imageVector = if (isFirst) Icons.Filled.EmojiEvents else Icons.Filled.Person,
                             contentDescription = "المركز $rank",
-                            tint = if (isFirst) CamelGold else ringColor,
-                            modifier = Modifier.size(if (isFirst) 26.dp else 22.dp)
+                            tint = if (isFirst) CamelGold else palette.mutedInk,
+                            modifier = Modifier.size(if (isFirst) 26.dp else 20.dp)
                         )
                     }
                 }
@@ -436,48 +422,42 @@ private fun PublicPodiumColumn(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(pedestalHeight)
-                .clip(RoundedCornerShape(topStart = 20.dp, topEnd = if (isFirst) 10.dp else 18.dp, bottomStart = 8.dp, bottomEnd = 8.dp))
+                .clip(RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp, bottomStart = 6.dp, bottomEnd = 6.dp))
                 .background(pedestalBrush)
                 .border(
-                    width = if (isFirst) 1.dp else 0.7.dp,
-                    color = ringColor.copy(alpha = 0.45f),
-                    shape = RoundedCornerShape(topStart = 20.dp, topEnd = if (isFirst) 10.dp else 18.dp, bottomStart = 8.dp, bottomEnd = 8.dp)
+                    width = 1.dp,
+                    color = if (isFirst) CamelGoldDeep.copy(alpha = 0.55f) else palette.border,
+                    shape = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp, bottomStart = 6.dp, bottomEnd = 6.dp)
                 )
-                .padding(horizontal = 6.dp, vertical = 10.dp),
+                .padding(horizontal = 8.dp, vertical = 10.dp),
             contentAlignment = Alignment.Center
         ) {
-            if (winner == null) {
-                Text(
-                    text = "بانتظار...",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = pedestalTextColor.copy(alpha = 0.78f),
-                    textAlign = TextAlign.Center
-                )
-            } else {
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
+            WinnerArrivalCue(winnerKey = winner?.let { "${it.rank}_${it.displayName}_${it.deltaFromStartMs}" }) {
+                if (winner == null) {
                     Text(
-                        text = winner.displayName,
-                        style = if (isFirst) MaterialTheme.typography.titleMedium else MaterialTheme.typography.bodySmall,
-                        fontWeight = FontWeight.Bold,
-                        color = pedestalTextColor,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+                        text = "—",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = textColor.copy(alpha = 0.5f),
                         textAlign = TextAlign.Center
                     )
-                    Surface(
-                        shape = CircleShape,
-                        color = if (isFirst) Color.White.copy(alpha = 0.94f) else palette.cardBg.copy(alpha = 0.9f)
+                } else {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(5.dp)
                     ) {
                         Text(
+                            text = winner.displayName,
+                            style = if (isFirst) MaterialTheme.typography.titleSmall else MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.Bold,
+                            color = textColor,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            textAlign = TextAlign.Center
+                        )
+                        Text(
                             text = formatDeltaSeconds(winner.deltaFromStartMs),
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = if (isFirst) CamelGoldDeep else palette.ink,
-                            fontFamily = ReadexProFont,
-                            fontWeight = FontWeight.Bold
+                            style = TabularNumericStyle.copy(fontSize = 12.sp),
+                            color = if (isFirst) OnEmerald.copy(alpha = 0.92f) else palette.copper
                         )
                     }
                 }
@@ -495,58 +475,23 @@ private fun NumberedSequenceWinners(
     val palette = rememberShowcasePalette(onDarkStage)
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(24.dp),
+        shape = RoundedCornerShape(20.dp),
         color = palette.cardBg,
-        border = BorderStroke(1.dp, palette.border),
-        shadowElevation = if (onDarkStage) 0.dp else 2.dp
+        border = BorderStroke(1.dp, palette.border)
     ) {
         if (winners.isEmpty()) {
             EmptyWinnersPlaceholder(palette)
         } else {
             val shown = winners.take(15)
-            Column(modifier = Modifier.padding(vertical = 8.dp)) {
+            Column(modifier = Modifier.padding(vertical = 4.dp)) {
                 shown.forEachIndexed { idx, w ->
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        RankNumberBadge(rank = w.rank, size = 32.dp)
-
-                        if (showAvatars) {
-                            WinnerCircleAvatar(
-                                avatarUrl = w.avatarUrl,
-                                displayName = w.displayName,
-                                ringColor = rankAccentColor(w.rank),
-                                size = 38.dp
-                            )
-                        }
-
-                        Text(
-                            text = w.displayName,
-                            style = MaterialTheme.typography.titleMedium,
-                            color = palette.ink,
-                            fontWeight = if (w.rank <= 3) FontWeight.Bold else FontWeight.Medium,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f)
+                    WinnerArrivalCue(winnerKey = "${w.rank}_${w.displayName}_${w.deltaFromStartMs}") {
+                        WinnerRowItem(
+                            winner = w,
+                            showAvatars = showAvatars,
+                            palette = palette,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)
                         )
-
-                        Surface(
-                            shape = CircleShape,
-                            color = if (w.rank == 1) palette.secondarySoft else palette.accentSoft
-                        ) {
-                            Text(
-                                text = formatDeltaSeconds(w.deltaFromStartMs),
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                                style = MaterialTheme.typography.labelMedium,
-                                color = if (w.rank == 1) palette.secondary else palette.accent,
-                                fontFamily = ReadexProFont,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
                     }
                     if (idx < shown.lastIndex) {
                         HorizontalDivider(
@@ -561,6 +506,44 @@ private fun NumberedSequenceWinners(
 }
 
 @Composable
+private fun WinnerRowItem(
+    winner: PublicWinnerItem,
+    showAvatars: Boolean,
+    palette: ShowcasePalette,
+    modifier: Modifier = Modifier
+) {
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        RankNumberBadge(rank = winner.rank, size = 30.dp)
+        if (showAvatars) {
+            WinnerCircleAvatar(
+                avatarUrl = winner.avatarUrl,
+                displayName = winner.displayName,
+                ringColor = rankAccentColor(winner.rank),
+                size = 36.dp
+            )
+        }
+        Text(
+            text = winner.displayName,
+            style = MaterialTheme.typography.titleMedium,
+            color = palette.ink,
+            fontWeight = if (winner.rank <= 3) FontWeight.Bold else FontWeight.Medium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f)
+        )
+        Text(
+            text = formatDeltaSeconds(winner.deltaFromStartMs),
+            style = TabularNumericStyle,
+            color = if (winner.rank == 1) palette.copper else palette.mutedInk
+        )
+    }
+}
+
+@Composable
 private fun ChampionSpotlightWinners(
     winners: List<PublicWinnerItem>,
     showAvatars: Boolean,
@@ -570,10 +553,9 @@ private fun ChampionSpotlightWinners(
     if (winners.isEmpty()) {
         Surface(
             modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(24.dp),
+            shape = RoundedCornerShape(20.dp),
             color = palette.cardBg,
-            border = BorderStroke(1.dp, palette.border),
-            shadowElevation = if (onDarkStage) 0.dp else 2.dp
+            border = BorderStroke(1.dp, palette.border)
         ) {
             EmptyWinnersPlaceholder(palette)
         }
@@ -583,21 +565,19 @@ private fun ChampionSpotlightWinners(
     val champion = winners.first()
     val others = winners.drop(1).take(14)
 
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Surface(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(24.dp),
-            color = CamelGold,
-            shadowElevation = 6.dp
-        ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(Brush.horizontalGradient(listOf(CamelGold, Color(0xFFBC4224))))
-                    .padding(18.dp)
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        WinnerArrivalCue(winnerKey = "champ_${champion.displayName}_${champion.deltaFromStartMs}") {
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(20.dp),
+                color = CamelGold,
+                border = BorderStroke(1.dp, CamelGoldDeep.copy(alpha = 0.45f))
             ) {
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(Brush.horizontalGradient(listOf(CamelGold, CamelGoldDeep)))
+                        .padding(18.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
@@ -607,22 +587,22 @@ private fun ChampionSpotlightWinners(
                                 WinnerCircleAvatar(
                                     avatarUrl = champion.avatarUrl,
                                     displayName = champion.displayName,
-                                    ringColor = Color.White,
-                                    size = 64.dp
+                                    ringColor = OnEmerald,
+                                    size = 62.dp
                                 )
                             } else {
                                 Box(
                                     modifier = Modifier
-                                        .size(64.dp)
-                                        .background(Color.White, CircleShape)
-                                        .border(2.5.dp, PalmEmerald, CircleShape),
+                                        .size(62.dp)
+                                        .background(OnEmerald, CircleShape)
+                                        .border(2.dp, PalmEmerald, CircleShape),
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Icon(
                                         Icons.Filled.EmojiEvents,
                                         contentDescription = "المركز الأول",
                                         tint = CamelGoldDeep,
-                                        modifier = Modifier.size(30.dp)
+                                        modifier = Modifier.size(28.dp)
                                     )
                                 }
                             }
@@ -632,30 +612,27 @@ private fun ChampionSpotlightWinners(
 
                     Column(
                         modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
+                        Text(
+                            text = "المركز الأول",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = OnEmerald.copy(alpha = 0.85f)
+                        )
                         Text(
                             text = champion.displayName,
                             style = MaterialTheme.typography.headlineSmall,
                             color = OnEmerald,
-                            fontWeight = FontWeight.Bold,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
-                        Surface(
-                            shape = CircleShape,
-                            color = Color.White.copy(alpha = 0.94f)
-                        ) {
-                            Text(
-                                text = formatDeltaSeconds(champion.deltaFromStartMs),
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                                style = MaterialTheme.typography.labelMedium,
-                                color = CamelGoldDeep,
-                                fontFamily = ReadexProFont,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
                     }
+
+                    Text(
+                        text = formatDeltaSeconds(champion.deltaFromStartMs),
+                        style = TabularNumericStyle.copy(fontSize = 15.sp, fontWeight = FontWeight.Bold),
+                        color = OnEmerald
+                    )
                 }
             }
         }
@@ -667,37 +644,19 @@ private fun ChampionSpotlightWinners(
                 color = palette.cardBg,
                 border = BorderStroke(1.dp, palette.border)
             ) {
-                Column(modifier = Modifier.padding(vertical = 6.dp)) {
+                Column(modifier = Modifier.padding(vertical = 4.dp)) {
                     others.forEachIndexed { idx, w ->
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 14.dp, vertical = 9.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            RankNumberBadge(rank = w.rank, size = 28.dp)
-                            if (showAvatars) {
-                                WinnerCircleAvatar(w.avatarUrl, w.displayName, rankAccentColor(w.rank), 32.dp)
-                            }
-                            Text(
-                                text = w.displayName,
-                                style = MaterialTheme.typography.titleMedium,
-                                color = palette.ink,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f)
-                            )
-                            Text(
-                                text = formatDeltaSeconds(w.deltaFromStartMs),
-                                style = MaterialTheme.typography.labelMedium,
-                                color = palette.accent,
-                                fontFamily = ReadexProFont,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
+                        WinnerRowItem(
+                            winner = w,
+                            showAvatars = showAvatars,
+                            palette = palette,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)
+                        )
                         if (idx < others.lastIndex) {
-                            HorizontalDivider(color = palette.divider, modifier = Modifier.padding(horizontal = 14.dp))
+                            HorizontalDivider(
+                                color = palette.divider,
+                                modifier = Modifier.padding(horizontal = 16.dp)
+                            )
                         }
                     }
                 }
@@ -715,10 +674,9 @@ private fun BroadcastGridWinners(
     val palette = rememberShowcasePalette(onDarkStage)
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(24.dp),
+        shape = RoundedCornerShape(20.dp),
         color = palette.cardBg,
-        border = BorderStroke(1.dp, palette.border),
-        shadowElevation = if (onDarkStage) 0.dp else 2.dp
+        border = BorderStroke(1.dp, palette.border)
     ) {
         if (winners.isEmpty()) {
             EmptyWinnersPlaceholder(palette)
@@ -734,17 +692,19 @@ private fun BroadcastGridWinners(
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         pair.forEach { w ->
-                            Surface(
-                                modifier = Modifier.weight(1f),
-                                shape = RoundedCornerShape(16.dp),
-                                color = if (w.rank == 1) palette.secondarySoft else palette.cardAltBg,
-                                border = BorderStroke(
-                                    width = if (w.rank == 1) 1.3.dp else 1.dp,
-                                    color = if (w.rank == 1) CamelGold.copy(alpha = 0.72f) else palette.border
-                                )
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(if (w.rank == 1) palette.copperSoft else palette.cardAltBg)
+                                    .border(
+                                        width = 1.dp,
+                                        color = if (w.rank == 1) palette.copper.copy(alpha = 0.55f) else palette.divider,
+                                        shape = RoundedCornerShape(14.dp)
+                                    )
+                                    .padding(horizontal = 10.dp, vertical = 10.dp)
                             ) {
                                 Row(
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
@@ -763,10 +723,8 @@ private fun BroadcastGridWinners(
                                         )
                                         Text(
                                             text = formatDeltaSeconds(w.deltaFromStartMs),
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = if (w.rank == 1) palette.secondary else palette.accent,
-                                            fontFamily = ReadexProFont,
-                                            fontWeight = FontWeight.Bold
+                                            style = TabularNumericStyle.copy(fontSize = 11.sp),
+                                            color = if (w.rank == 1) palette.copper else palette.mutedInk
                                         )
                                     }
                                 }
@@ -783,7 +741,7 @@ private fun BroadcastGridWinners(
 }
 
 /**
- * Mode 5: Ultra-compact horizontal winner ticker/strip suited for live video overlays.
+ * Mode 5: Broadcast lower-third horizontal winner strip for live video overlays.
  */
 @Composable
 private fun StripWinners(
@@ -794,10 +752,9 @@ private fun StripWinners(
     val palette = rememberShowcasePalette(onDarkStage)
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(20.dp),
+        shape = RoundedCornerShape(18.dp),
         color = palette.cardBg,
-        border = BorderStroke(1.dp, palette.border),
-        shadowElevation = if (onDarkStage) 0.dp else 2.dp
+        border = BorderStroke(1.dp, palette.border)
     ) {
         if (winners.isEmpty()) {
             EmptyWinnersPlaceholder(palette)
@@ -807,46 +764,41 @@ private fun StripWinners(
                     .fillMaxWidth()
                     .horizontalScroll(rememberScrollState())
                     .padding(horizontal = 12.dp, vertical = 12.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                winners.take(15).forEach { w ->
-                    Surface(
-                        shape = RoundedCornerShape(14.dp),
-                        color = if (w.rank == 1) palette.secondarySoft else palette.cardAltBg,
-                        border = BorderStroke(
-                            width = if (w.rank == 1) 1.3.dp else 1.dp,
-                            color = if (w.rank == 1) CamelGold.copy(alpha = 0.72f) else palette.border
-                        )
+                winners.take(15).forEachIndexed { idx, w ->
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(7.dp)
-                        ) {
-                            RankNumberBadge(rank = w.rank, size = 24.dp)
-                            if (showAvatars) {
-                                WinnerCircleAvatar(w.avatarUrl, w.displayName, rankAccentColor(w.rank), 26.dp)
-                            }
-                            Column {
-                                Text(
-                                    text = w.displayName,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    fontWeight = FontWeight.Bold,
-                                    color = palette.ink,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.widthIn(max = 120.dp)
-                                )
-                                Text(
-                                    text = formatDeltaSeconds(w.deltaFromStartMs),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = if (w.rank == 1) palette.secondary else palette.accent,
-                                    fontFamily = ReadexProFont,
-                                    fontWeight = FontWeight.Bold
-                                )
-                            }
+                        RankNumberBadge(rank = w.rank, size = 24.dp)
+                        if (showAvatars) {
+                            WinnerCircleAvatar(w.avatarUrl, w.displayName, rankAccentColor(w.rank), 26.dp)
                         }
+                        Column {
+                            Text(
+                                text = w.displayName,
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = FontWeight.Bold,
+                                color = palette.ink,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.widthIn(max = 124.dp)
+                            )
+                            Text(
+                                text = formatDeltaSeconds(w.deltaFromStartMs),
+                                style = TabularNumericStyle.copy(fontSize = 11.sp),
+                                color = if (w.rank == 1) palette.copper else palette.mutedInk
+                            )
+                        }
+                    }
+                    if (idx < winners.take(15).lastIndex) {
+                        Box(
+                            modifier = Modifier
+                                .size(width = 1.dp, height = 28.dp)
+                                .background(palette.divider)
+                        )
                     }
                 }
             }
@@ -859,25 +811,18 @@ private fun EmptyWinnersPlaceholder(palette: ShowcasePalette) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(vertical = 32.dp, horizontal = 20.dp),
+            .padding(vertical = 36.dp, horizontal = 20.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Box(
-            modifier = Modifier
-                .size(54.dp)
-                .background(palette.secondarySoft, CircleShape),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                imageVector = Icons.Filled.EmojiEvents,
-                contentDescription = null,
-                tint = palette.secondary,
-                modifier = Modifier.size(28.dp)
-            )
-        }
+        Icon(
+            imageVector = Icons.Filled.EmojiEvents,
+            contentDescription = null,
+            tint = palette.copper.copy(alpha = 0.85f),
+            modifier = Modifier.size(30.dp)
+        )
         Text(
-            text = "بانتظار أول فائز",
+            text = "بانتظار أول إجابة صحيحة",
             style = MaterialTheme.typography.titleMedium,
             color = palette.mutedInk,
             textAlign = TextAlign.Center
@@ -890,28 +835,30 @@ fun RankNumberBadge(
     rank: Int,
     size: Dp = 28.dp
 ) {
+    val colors = MaterialTheme.colorScheme
     val bgColor = when (rank) {
         1 -> CamelGold
         2 -> PalmEmerald
-        3 -> CamelGoldDeep
-        else -> MaterialTheme.colorScheme.surfaceVariant
+        3 -> RankBronze
+        else -> colors.surfaceVariant
     }
-    val textColor = if (rank <= 3) OnEmerald else MaterialTheme.colorScheme.onSurface
+    val textColor = if (rank <= 3) OnEmerald else colors.onSurface
     Box(
         modifier = Modifier
             .size(size)
             .clip(CircleShape)
             .background(bgColor)
-            .border(1.2.dp, if (rank <= 3) Color.White else MaterialTheme.colorScheme.outline, CircleShape),
+            .border(1.dp, if (rank <= 3) OnEmerald.copy(alpha = 0.8f) else colors.outline, CircleShape),
         contentAlignment = Alignment.Center
     ) {
         Text(
             text = "$rank",
             fontFamily = ReadexProFont,
-            fontWeight = FontWeight.ExtraBold,
+            fontWeight = FontWeight.Bold,
             fontSize = if (size >= 30.dp) 13.sp else 11.sp,
             color = textColor,
-            textAlign = TextAlign.Center
+            textAlign = TextAlign.Center,
+            style = TabularNumericStyle
         )
     }
 }
@@ -933,20 +880,23 @@ private fun WinnerCircleAvatar(
     val context = LocalContext.current
     val colors = MaterialTheme.colorScheme
     if (avatarUrl.startsWith("https://")) {
-        AsyncImage(
-            model = ImageRequest.Builder(context)
+        val request = remember(avatarUrl, context) {
+            ImageRequest.Builder(context)
                 .data(avatarUrl)
                 .crossfade(true)
                 .memoryCachePolicy(CachePolicy.ENABLED)
                 .diskCachePolicy(CachePolicy.ENABLED)
                 .size(128)
-                .build(),
+                .build()
+        }
+        AsyncImage(
+            model = request,
             contentDescription = "صورة $displayName",
             contentScale = ContentScale.Crop,
             modifier = Modifier
                 .size(size)
                 .clip(CircleShape)
-                .background(colors.surface)
+                .background(colors.surfaceVariant)
                 .border(2.dp, ringColor, CircleShape)
         )
     } else {
@@ -958,7 +908,12 @@ private fun WinnerCircleAvatar(
             contentAlignment = Alignment.Center
         ) {
             if (displayName.isBlank()) {
-                Icon(Icons.Filled.Person, contentDescription = null, tint = colors.onSurfaceVariant, modifier = Modifier.size(size * 0.55f))
+                Icon(
+                    Icons.Filled.Person,
+                    contentDescription = null,
+                    tint = colors.onSurfaceVariant,
+                    modifier = Modifier.size(size * 0.55f)
+                )
             } else {
                 Text(
                     text = displayName.take(1),

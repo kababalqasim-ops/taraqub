@@ -13,25 +13,23 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AlternateEmail
-import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.MarkEmailRead
-import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
@@ -54,17 +52,18 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -85,11 +84,14 @@ import com.example.auth.signUpWithGmailPassword
 import com.example.domain.ArabicNormalizer
 import com.example.ui.components.DeveloperAttributionFooter
 import com.example.ui.components.TaraqqubTactileButton
+import com.example.ui.theme.BrandWordmarkStyle
 import com.example.ui.theme.CamelGold
 import com.example.ui.theme.LogoRibbonStageBackdrop
-import com.example.ui.theme.OnEmerald
-import com.example.ui.theme.PalmEmerald
-import com.example.ui.theme.PalmEmeraldLight
+import com.example.ui.theme.NightInk
+import com.example.ui.theme.NightInkMuted
+import com.example.ui.theme.StageDeepBottom
+import com.example.ui.theme.StageDeepMid
+import com.example.ui.theme.StageDeepTop
 import com.example.ui.theme.stageBottomArcShape
 
 private enum class AuthFormMode { GOOGLE, EMAIL_SIGN_IN, EMAIL_SIGN_UP }
@@ -104,16 +106,16 @@ fun AuthScreen(
     val credentialManager = remember { CredentialManager.create(context) }
     val colors = MaterialTheme.colorScheme
 
-    var tiktokUsername by remember { mutableStateOf("") }
-    var authMode by remember { mutableStateOf(AuthFormMode.GOOGLE) }
-    var gmailInput by remember { mutableStateOf("") }
+    var tiktokUsername by rememberSaveable { mutableStateOf("") }
+    var authMode by rememberSaveable { mutableStateOf(AuthFormMode.GOOGLE) }
+    var gmailInput by rememberSaveable { mutableStateOf("") }
     var passwordInput by remember { mutableStateOf("") }
     var confirmPasswordInput by remember { mutableStateOf("") }
     var showPassword by remember { mutableStateOf(false) }
 
-    var pendingVerificationEmail by remember { mutableStateOf<String?>(null) }
-    var showResetDialog by remember { mutableStateOf(false) }
-    var resetEmailInput by remember { mutableStateOf("") }
+    var pendingVerificationEmail by rememberSaveable { mutableStateOf<String?>(null) }
+    var showResetDialog by rememberSaveable { mutableStateOf(false) }
+    var resetEmailInput by rememberSaveable { mutableStateOf("") }
 
     var isLoading by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
@@ -144,24 +146,21 @@ fun AuthScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(colors.background)
+            .imePadding()
             .verticalScroll(rememberScrollState())
             .navigationBarsPadding(),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        // Signature Midnight Tigris Lapis Hero Stage
+        // Midnight Tigris Hero Stage — calm, unboxed capabilities summary
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(stageBottomArcShape(32.dp))
-                .background(
-                    Brush.verticalGradient(
-                        listOf(PalmEmerald, Color(0xFF10243E), PalmEmeraldLight.copy(alpha = 0.92f))
-                    )
-                )
+                .clip(stageBottomArcShape(28.dp))
+                .background(Brush.verticalGradient(listOf(StageDeepTop, StageDeepMid, StageDeepBottom)))
         ) {
             LogoRibbonStageBackdrop(
                 accentColor = CamelGold,
-                lineColor = OnEmerald,
+                lineColor = NightInk,
                 modifier = Modifier.matchParentSize()
             )
 
@@ -170,100 +169,73 @@ fun AuthScreen(
                     .fillMaxWidth()
                     .statusBarsPadding()
                     .padding(horizontal = 24.dp)
-                    .padding(top = 28.dp, bottom = 58.dp),
+                    .padding(top = 28.dp, bottom = 52.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(14.dp)
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Box(
+                Image(
+                    painter = painterResource(id = R.drawable.taraqqub_icon_fg),
+                    contentDescription = "شعار تطبيق ترقّب",
                     modifier = Modifier
-                        .size(104.dp)
-                        .shadow(20.dp, RoundedCornerShape(28.dp), ambientColor = CamelGold.copy(alpha = 0.45f), spotColor = CamelGold.copy(alpha = 0.4f))
-                        .clip(RoundedCornerShape(28.dp))
-                        .border(2.dp, CamelGold.copy(alpha = 0.72f), RoundedCornerShape(28.dp))
-                ) {
-                    Image(
-                        painter = painterResource(id = R.drawable.taraqqub_icon_fg),
-                        contentDescription = "شعار تطبيق ترقّب",
-                        modifier = Modifier.fillMaxSize()
-                    )
-                }
+                        .size(92.dp)
+                        .clip(RoundedCornerShape(24.dp))
+                        .border(1.5.dp, CamelGold.copy(alpha = 0.78f), RoundedCornerShape(24.dp))
+                )
 
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    Text(
-                        text = "ترقّب",
-                        style = MaterialTheme.typography.displayLarge,
-                        color = OnEmerald
-                    )
-                    Text(
-                        text = "منصة مسابقات تيك توك لايف بأقصى سرعة وأعلى حماية للبث",
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = OnEmerald.copy(alpha = 0.80f),
-                        textAlign = TextAlign.Center
-                    )
-                }
-
-                Row(
-                    modifier = Modifier
-                        .widthIn(max = 460.dp)
-                        .fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    StageFeaturePill(Icons.Filled.Bolt, "رصد لحظي", Modifier.weight(1f))
-                    StageFeaturePill(Icons.Filled.Lock, "عزل الشاشة", Modifier.weight(1f))
-                    StageFeaturePill(Icons.Filled.Shield, "توثيق Gmail", Modifier.weight(1f))
-                }
+                Text(
+                    text = "ترقّب",
+                    style = BrandWordmarkStyle,
+                    color = NightInk
+                )
+                Text(
+                    text = "منصة مسابقات تيك توك لايف بأقصى سرعة وأعلى حماية للبث",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = NightInkMuted,
+                    textAlign = TextAlign.Center
+                )
+                Text(
+                    text = "رصد لحظي  ·  عزل الشاشة  ·  توثيق Gmail",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = NightInk.copy(alpha = 0.80f),
+                    textAlign = TextAlign.Center
+                )
             }
         }
 
-        // Overlapping Floating Sign-in Card
+        // Overlapping Clean Sign-in Surface
         Column(
             modifier = Modifier
                 .widthIn(max = 520.dp)
                 .fillMaxWidth()
-                .offset(y = (-28).dp)
+                .offset(y = (-24).dp)
                 .padding(horizontal = 20.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             Surface(
                 modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(26.dp),
+                shape = RoundedCornerShape(24.dp),
                 color = colors.surface,
-                border = BorderStroke(1.dp, colors.outline),
-                shadowElevation = 10.dp
+                border = BorderStroke(1.dp, colors.outline)
             ) {
                 Column(
                     modifier = Modifier.padding(22.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(width = 6.dp, height = 22.dp)
-                                .clip(CircleShape)
-                                .background(CamelGold)
-                        )
-                        Text(
-                            text = if (pendingVerificationEmail != null) {
-                                "توثيق بريد Gmail"
-                            } else {
-                                "تسجيل الدخول وبدء البث"
-                            },
-                            style = MaterialTheme.typography.headlineSmall,
-                            color = colors.onSurface
-                        )
-                    }
+                    Text(
+                        text = if (pendingVerificationEmail != null) {
+                            "توثيق بريد Gmail"
+                        } else {
+                            "تسجيل الدخول وبدء البث"
+                        },
+                        style = MaterialTheme.typography.headlineSmall,
+                        color = colors.onSurface
+                    )
 
                     if (pendingVerificationEmail != null) {
                         Surface(
-                            shape = RoundedCornerShape(16.dp),
-                            color = colors.primaryContainer.copy(alpha = 0.45f),
-                            border = BorderStroke(1.dp, colors.primary.copy(alpha = 0.35f))
+                            shape = RoundedCornerShape(14.dp),
+                            color = colors.primaryContainer.copy(alpha = 0.5f),
+                            border = BorderStroke(1.dp, colors.primary.copy(alpha = 0.30f))
                         ) {
                             Column(
                                 modifier = Modifier.padding(14.dp),
@@ -277,7 +249,6 @@ fun AuthScreen(
                                     Text(
                                         text = "بانتظار تفعيل بريدك",
                                         style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = FontWeight.Bold,
                                         color = colors.onSurface
                                     )
                                 }
@@ -315,8 +286,8 @@ fun AuthScreen(
                                 )
                             },
                             leadingIcon = Icons.Filled.VerifiedUser,
-                            containerColor = PalmEmerald,
-                            contentColor = OnEmerald,
+                            containerColor = colors.primary,
+                            contentColor = colors.onPrimary,
                             modifier = Modifier.testTag("verify_email_refresh_button")
                         )
 
@@ -359,11 +330,11 @@ fun AuthScreen(
                             }
                         }
                     } else {
-                        // Method Tabs (Google vs Gmail + Password)
+                        // Segmented Auth Method Control
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(14.dp))
+                                .clip(RoundedCornerShape(12.dp))
                                 .background(colors.surfaceVariant)
                                 .padding(4.dp),
                             horizontalArrangement = Arrangement.spacedBy(4.dp)
@@ -421,15 +392,15 @@ fun AuthScreen(
                                         .fillMaxWidth()
                                         .height(54.dp)
                                         .testTag("google_signin_button"),
-                                    shape = RoundedCornerShape(16.dp),
+                                    shape = RoundedCornerShape(14.dp),
                                     colors = ButtonDefaults.buttonColors(
-                                        disabledContainerColor = PalmEmerald.copy(alpha = 0.85f),
-                                        disabledContentColor = OnEmerald
+                                        disabledContainerColor = colors.primary.copy(alpha = 0.85f),
+                                        disabledContentColor = colors.onPrimary
                                     )
                                 ) {
                                     CircularProgressIndicator(
                                         modifier = Modifier.size(22.dp),
-                                        color = OnEmerald,
+                                        color = colors.onPrimary,
                                         strokeWidth = 2.5.dp
                                     )
                                 }
@@ -457,14 +428,13 @@ fun AuthScreen(
                                         )
                                     },
                                     leadingIcon = Icons.Filled.VerifiedUser,
-                                    containerColor = PalmEmerald,
-                                    contentColor = OnEmerald,
-                                    height = 56.dp,
+                                    containerColor = colors.primary,
+                                    contentColor = colors.onPrimary,
+                                    height = 54.dp,
                                     modifier = Modifier.testTag("google_signin_button")
                                 )
                             }
                         } else {
-                            // Gmail + Password Sign-In / Sign-Up
                             OutlinedTextField(
                                 value = gmailInput,
                                 onValueChange = { gmailInput = it.take(120) },
@@ -574,13 +544,13 @@ fun AuthScreen(
                                         )
                                     }
                                 },
-                                containerColor = PalmEmerald,
-                                contentColor = OnEmerald,
+                                containerColor = colors.primary,
+                                contentColor = colors.onPrimary,
                                 height = 54.dp,
                                 modifier = Modifier.testTag("email_auth_submit_button")
                             )
 
-                            HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.7f))
+                            HorizontalDivider(color = colors.outlineVariant)
 
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -620,14 +590,14 @@ fun AuthScreen(
                     if (infoMessage != null) {
                         Surface(
                             shape = RoundedCornerShape(12.dp),
-                            color = colors.primaryContainer.copy(alpha = 0.5f),
-                            border = BorderStroke(1.dp, colors.primary.copy(alpha = 0.35f))
+                            color = colors.primaryContainer.copy(alpha = 0.55f),
+                            border = BorderStroke(1.dp, colors.primary.copy(alpha = 0.30f))
                         ) {
                             Text(
                                 text = infoMessage ?: "",
                                 modifier = Modifier.padding(12.dp),
                                 style = MaterialTheme.typography.bodySmall,
-                                color = colors.onSurface
+                                color = colors.onPrimaryContainer
                             )
                         }
                     }
@@ -636,7 +606,7 @@ fun AuthScreen(
                         Surface(
                             shape = RoundedCornerShape(12.dp),
                             color = colors.errorContainer,
-                            border = BorderStroke(1.dp, colors.error.copy(alpha = 0.35f))
+                            border = BorderStroke(1.dp, colors.error.copy(alpha = 0.30f))
                         ) {
                             Text(
                                 text = errorMessage ?: "",
@@ -647,17 +617,14 @@ fun AuthScreen(
                         }
                     }
 
-                    Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = colors.surfaceVariant.copy(alpha = 0.65f)
-                    ) {
-                        Text(
-                            text = "حماية الحسابات: يُتحقّق من بريد Gmail (@gmail.com) الشخصي حصراً، وتُعزل بيانات كل مضيف بالكامل.",
-                            modifier = Modifier.padding(12.dp),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = colors.onSurfaceVariant
-                        )
-                    }
+                    HorizontalDivider(color = colors.outlineVariant)
+                    Text(
+                        text = "يُتحقّق من بريد Gmail (@gmail.com) الشخصي حصراً، وتُعزل بيانات كل مضيف بالكامل.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.onSurfaceVariant,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth()
+                    )
                 }
             }
 
@@ -669,6 +636,8 @@ fun AuthScreen(
     if (showResetDialog) {
         AlertDialog(
             onDismissRequest = { showResetDialog = false },
+            containerColor = colors.surface,
+            shape = RoundedCornerShape(22.dp),
             title = { Text("استعادة كلمة المرور") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -684,7 +653,8 @@ fun AuthScreen(
                         singleLine = true,
                         textStyle = MaterialTheme.typography.bodyLarge.copy(textDirection = TextDirection.Ltr),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(12.dp)
                     )
                 }
             },
@@ -727,10 +697,11 @@ private fun AuthTabChip(
     val colors = MaterialTheme.colorScheme
     Box(
         modifier = modifier
-            .height(44.dp)
+            .heightIn(min = 48.dp)
             .clip(RoundedCornerShape(10.dp))
             .background(if (selected) colors.surface else Color.Transparent)
-            .clickable(onClick = onClick),
+            .clickable(onClick = onClick)
+            .semantics { this.selected = selected },
         contentAlignment = Alignment.Center
     ) {
         Text(
@@ -740,29 +711,5 @@ private fun AuthTabChip(
             color = if (selected) colors.primary else colors.onSurfaceVariant,
             maxLines = 1
         )
-    }
-}
-
-@Composable
-private fun StageFeaturePill(
-    icon: ImageVector,
-    text: String,
-    modifier: Modifier = Modifier
-) {
-    Surface(
-        modifier = modifier,
-        shape = CircleShape,
-        color = OnEmerald.copy(alpha = 0.09f),
-        border = BorderStroke(1.dp, OnEmerald.copy(alpha = 0.18f))
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 9.dp),
-            horizontalArrangement = Arrangement.Center,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Icon(icon, contentDescription = null, tint = CamelGold, modifier = Modifier.size(15.dp))
-            Spacer(Modifier.width(4.dp))
-            Text(text, style = MaterialTheme.typography.labelSmall, color = OnEmerald, maxLines = 1)
-        }
     }
 }

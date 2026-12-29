@@ -1,7 +1,6 @@
 package com.example.ui.components
 
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
@@ -14,14 +13,13 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -33,7 +31,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -41,12 +38,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
-import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.EmojiEvents
-import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Person
-import androidx.compose.material.icons.filled.Visibility
-import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -55,25 +48,26 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -83,100 +77,98 @@ import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import coil.request.CachePolicy
 import coil.request.ImageRequest
-import com.example.data.model.AnswerVisibilityState
+import com.example.R
 import com.example.data.model.LiveConnectionStatus
 import com.example.data.model.MatchedWinner
 import com.example.ui.theme.CamelGold
 import com.example.ui.theme.CamelGoldDeep
-import com.example.ui.theme.CamelGoldGlow
-import com.example.ui.theme.CamelGoldSoft
-import com.example.ui.theme.DividerSand
-import com.example.ui.theme.EspressoInk
-import com.example.ui.theme.LiveCrimson
-import com.example.ui.theme.LiveCrimsonSoft
-import com.example.ui.theme.OchreSoft
-import com.example.ui.theme.OchreWarning
+import com.example.ui.theme.NightBorder
+import com.example.ui.theme.NightInk
+import com.example.ui.theme.NightInkMuted
 import com.example.ui.theme.OnEmerald
-import com.example.ui.theme.PalmEmerald
-import com.example.ui.theme.PalmEmeraldSoft
 import com.example.ui.theme.RankBronze
-import com.example.ui.theme.RankBronzeSoft
 import com.example.ui.theme.RankSilver
-import com.example.ui.theme.RankSilverSoft
-import com.example.ui.theme.ReadexProFont
-import com.example.ui.theme.SandBorder
-import com.example.ui.theme.SandstoneMuted
-import com.example.ui.theme.SurfaceIvory
-import com.example.ui.theme.SurfaceSand
-import androidx.compose.foundation.Image
-import androidx.compose.ui.res.painterResource
-import com.example.R
-import com.example.ui.theme.UmberSecondary
-import com.example.ui.theme.YearOfTheCamelFont
+import com.example.ui.theme.StageDeepBottom
+import com.example.ui.theme.StageDeepMid
+import com.example.ui.theme.StageDeepTop
+import com.example.ui.theme.TabularNumericStyle
 
+/**
+ * Unboxed broadcast status readout:
+ * - Pulsing indicator is reserved STRICTLY for real active live or connecting telemetry.
+ * - Uses graphicsLayer phase deferral so animation never triggers recomposition.
+ * - Always paired with explicit Arabic text (never color-only signaling).
+ */
 @Composable
 fun LiveStatusBadge(
     status: LiveConnectionStatus,
     modifier: Modifier = Modifier,
     isReconnecting: Boolean = false
 ) {
-    val infiniteTransition = rememberInfiniteTransition(label = "live_pulse")
-    val pulseAlpha by infiniteTransition.animateFloat(
-        initialValue = 1f,
-        targetValue = 0.35f,
-        animationSpec = infiniteRepeatable(tween(720), RepeatMode.Reverse),
-        label = "pulse_alpha"
-    )
-    val pulseScale by infiniteTransition.animateFloat(
-        initialValue = 1.15f,
-        targetValue = 0.85f,
-        animationSpec = infiniteRepeatable(tween(720), RepeatMode.Reverse),
-        label = "pulse_scale"
-    )
-
-    val (label, dotColor, bgColor) = when {
-        status == LiveConnectionStatus.CONNECTED_LIVE -> Triple("مباشر", LiveCrimson, LiveCrimsonSoft)
-        status == LiveConnectionStatus.CONNECTED_SIMULATION -> Triple("تجربة", OchreWarning, OchreSoft)
-        status == LiveConnectionStatus.CONNECTING && isReconnecting -> Triple("إعادة ربط", OchreWarning, OchreSoft)
-        status == LiveConnectionStatus.CONNECTING -> Triple("جارٍ الربط", PalmEmerald, PalmEmeraldSoft)
-        status == LiveConnectionStatus.ERROR -> Triple("تنبيه", LiveCrimson, LiveCrimsonSoft)
-        else -> Triple("غير متصل", UmberSecondary, SurfaceSand)
+    val colors = MaterialTheme.colorScheme
+    val (label, dotColor) = when {
+        status == LiveConnectionStatus.CONNECTED_LIVE -> "مباشر" to colors.error
+        status == LiveConnectionStatus.CONNECTED_SIMULATION -> "محاكاة" to colors.tertiary
+        status == LiveConnectionStatus.CONNECTING && isReconnecting -> "إعادة ربط" to colors.tertiary
+        status == LiveConnectionStatus.CONNECTING -> "جارٍ الربط" to colors.primary
+        status == LiveConnectionStatus.ERROR -> "خطأ اتصال" to colors.error
+        else -> "غير متصل" to colors.onSurfaceVariant
     }
 
     val isPulsing = status == LiveConnectionStatus.CONNECTED_LIVE ||
-        status == LiveConnectionStatus.CONNECTED_SIMULATION ||
         status == LiveConnectionStatus.CONNECTING
 
-    Surface(
-        modifier = modifier,
-        color = bgColor,
-        shape = CircleShape,
-        border = BorderStroke(1.dp, dotColor.copy(alpha = 0.30f))
+    Row(
+        modifier = modifier.semantics {
+            liveRegion = LiveRegionMode.Polite
+            contentDescription = "حالة الاتصال: $label"
+        },
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(7.dp)
     ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
+        if (isPulsing) {
+            val infiniteTransition = rememberInfiniteTransition(label = "live_pulse")
+            val pulseAlpha by infiniteTransition.animateFloat(
+                initialValue = 1f,
+                targetValue = 0.32f,
+                animationSpec = infiniteRepeatable(tween(760), RepeatMode.Reverse),
+                label = "pulse_alpha"
+            )
+            val pulseScale by infiniteTransition.animateFloat(
+                initialValue = 1.15f,
+                targetValue = 0.85f,
+                animationSpec = infiniteRepeatable(tween(760), RepeatMode.Reverse),
+                label = "pulse_scale"
+            )
             Box(
                 modifier = Modifier
                     .size(8.dp)
-                    .scale(if (isPulsing) pulseScale else 1f)
-                    .alpha(if (isPulsing) pulseAlpha else 1f)
+                    .graphicsLayer {
+                        scaleX = pulseScale
+                        scaleY = pulseScale
+                        alpha = pulseAlpha
+                    }
                     .background(dotColor, CircleShape)
             )
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelMedium,
-                color = dotColor,
-                fontWeight = FontWeight.Bold
+        } else {
+            Box(
+                modifier = Modifier
+                    .size(8.dp)
+                    .background(dotColor, CircleShape)
             )
         }
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelLarge,
+            color = dotColor,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1
+        )
     }
 }
 
 /**
- * Showstopping 3-Column Iraqi Lapis & Terracotta Winner Podium with spring-animated pedestals.
+ * Theme-aware 3-column Tigris & Copper Winner Podium (kept for backwards compatibility).
  */
 @Composable
 fun HeritageWinnerPodium(
@@ -185,18 +177,18 @@ fun HeritageWinnerPodium(
     answerRevealed: Boolean,
     modifier: Modifier = Modifier
 ) {
+    val colors = MaterialTheme.colorScheme
     val first = winners.getOrNull(0)
     val second = winners.getOrNull(1)
     val third = winners.getOrNull(2)
 
     Surface(
         modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(24.dp),
-        color = SurfaceIvory,
-        border = BorderStroke(1.dp, SandBorder),
-        shadowElevation = 2.dp
+        shape = RoundedCornerShape(20.dp),
+        color = colors.surface,
+        border = BorderStroke(1.dp, colors.outline)
     ) {
-        Column(modifier = Modifier.padding(top = 18.dp, bottom = 6.dp)) {
+        Column(modifier = Modifier.padding(top = 18.dp, bottom = 8.dp)) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -204,70 +196,48 @@ fun HeritageWinnerPodium(
                 verticalAlignment = Alignment.Bottom,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                PodiumColumn(
-                    winner = second,
-                    rank = 2,
-                    showAvatars = showAvatars,
-                    modifier = Modifier.weight(1f)
-                )
-                PodiumColumn(
-                    winner = first,
-                    rank = 1,
-                    showAvatars = showAvatars,
-                    modifier = Modifier.weight(1.14f)
-                )
-                PodiumColumn(
-                    winner = third,
-                    rank = 3,
-                    showAvatars = showAvatars,
-                    modifier = Modifier.weight(1f)
-                )
+                PodiumColumn(second, 2, showAvatars, Modifier.weight(1f))
+                PodiumColumn(first, 1, showAvatars, Modifier.weight(1.14f))
+                PodiumColumn(third, 3, showAvatars, Modifier.weight(1f))
             }
 
             if (winners.size > 3) {
                 Spacer(Modifier.height(10.dp))
-                HorizontalDivider(color = DividerSand)
-                winners.drop(3).take(12).forEachIndexed { idx, w ->
+                HorizontalDivider(color = colors.outlineVariant)
+                val extras = winners.drop(3).take(12)
+                extras.forEachIndexed { idx, w ->
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                            .padding(horizontal = 16.dp, vertical = 11.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         RankNumberBadge(rank = w.rank, size = 28.dp)
-
                         if (showAvatars) {
-                            SmallAvatar(w.avatarUrl, w.displayName, PalmEmerald, 30.dp)
+                            SmallAvatar(w.avatarUrl, w.displayName, colors.primary, 30.dp)
                         }
-
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = w.displayName,
-                                style = MaterialTheme.typography.titleMedium,
-                                color = EspressoInk,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-
+                        Text(
+                            text = w.displayName,
+                            style = MaterialTheme.typography.titleMedium,
+                            color = colors.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
                         Text(
                             text = formatDeltaSeconds(w.deltaFromStartMs),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = CamelGoldDeep,
-                            fontFamily = ReadexProFont,
-                            fontWeight = FontWeight.Bold
+                            style = TabularNumericStyle,
+                            color = colors.secondary
                         )
                     }
-                    if (idx < winners.drop(3).take(12).lastIndex) {
+                    if (idx < extras.lastIndex) {
                         HorizontalDivider(
-                            color = DividerSand.copy(alpha = 0.7f),
+                            color = colors.outlineVariant.copy(alpha = 0.7f),
                             modifier = Modifier.padding(horizontal = 16.dp)
                         )
                     }
                 }
-            } else {
-                Spacer(Modifier.height(10.dp))
             }
         }
     }
@@ -280,20 +250,21 @@ private fun PodiumColumn(
     showAvatars: Boolean,
     modifier: Modifier = Modifier
 ) {
+    val colors = MaterialTheme.colorScheme
     val isFirst = rank == 1
     val targetHeight = when {
-        winner != null && isFirst -> 136.dp
-        winner != null && rank == 2 -> 110.dp
-        winner != null -> 98.dp
-        isFirst -> 118.dp
-        rank == 2 -> 98.dp
-        else -> 90.dp
+        winner != null && isFirst -> 128.dp
+        winner != null && rank == 2 -> 104.dp
+        winner != null -> 92.dp
+        isFirst -> 112.dp
+        rank == 2 -> 92.dp
+        else -> 84.dp
     }
     val animatedHeight by animateDpAsState(
         targetValue = targetHeight,
         animationSpec = spring(
-            dampingRatio = Spring.DampingRatioMediumBouncy,
-            stiffness = Spring.StiffnessLow
+            dampingRatio = Spring.DampingRatioLowBouncy,
+            stiffness = Spring.StiffnessMediumLow
         ),
         label = "pedestal_height_$rank"
     )
@@ -302,21 +273,19 @@ private fun PodiumColumn(
         2 -> RankSilver
         else -> RankBronze
     }
-    val pedestalBrush = when (rank) {
-        1 -> Brush.verticalGradient(listOf(CamelGold, Color(0xFFBC4224)))
-        2 -> Brush.verticalGradient(listOf(RankSilverSoft, Color(0xFFD5DCE6)))
-        else -> Brush.verticalGradient(listOf(RankBronzeSoft, Color(0xFFE5CFC0)))
+    val pedestalColor = when (rank) {
+        1 -> CamelGold
+        2 -> colors.surfaceVariant
+        else -> colors.surfaceVariant.copy(alpha = 0.72f)
     }
-    val avatarSize = if (isFirst) 58.dp else 46.dp
+    val textColor = if (isFirst) OnEmerald else colors.onSurface
+    val avatarSize = if (isFirst) 56.dp else 44.dp
 
     Column(
         modifier = modifier,
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Box(
-            modifier = Modifier.padding(bottom = 2.dp),
-            contentAlignment = Alignment.TopCenter
-        ) {
+        Box(contentAlignment = Alignment.BottomCenter) {
             AnimatedContent(
                 targetState = winner?.userId,
                 transitionSpec = {
@@ -327,60 +296,26 @@ private fun PodiumColumn(
             ) {
                 Box(modifier = Modifier.padding(bottom = 10.dp)) {
                     if (showAvatars) {
-                        SmallAvatar(
-                            avatarUrl = winner?.avatarUrl.orEmpty(),
-                            displayName = winner?.displayName ?: "",
-                            ringColor = ringColor,
-                            size = avatarSize
-                        )
+                        SmallAvatar(winner?.avatarUrl.orEmpty(), winner?.displayName.orEmpty(), ringColor, avatarSize)
                     } else {
                         Box(
                             modifier = Modifier
                                 .size(avatarSize)
-                                .background(SurfaceIvory, CircleShape)
-                                .border(2.5.dp, ringColor, CircleShape),
+                                .background(colors.surfaceVariant, CircleShape)
+                                .border(2.dp, ringColor, CircleShape),
                             contentAlignment = Alignment.Center
                         ) {
-                            if (isFirst) {
-                                Icon(
-                                    Icons.Filled.EmojiEvents,
-                                    contentDescription = "المركز الأول",
-                                    tint = CamelGoldDeep,
-                                    modifier = Modifier.size(26.dp)
-                                )
-                            } else {
-                                Icon(
-                                    Icons.Filled.Person,
-                                    contentDescription = "المركز $rank",
-                                    tint = ringColor,
-                                    modifier = Modifier.size(22.dp)
-                                )
-                            }
+                            Icon(
+                                imageVector = if (isFirst) Icons.Filled.EmojiEvents else Icons.Filled.Person,
+                                contentDescription = "المركز $rank",
+                                tint = if (isFirst) CamelGold else colors.onSurfaceVariant,
+                                modifier = Modifier.size(if (isFirst) 24.dp else 20.dp)
+                            )
                         }
                     }
                 }
             }
-            // Crisp rank pill cleanly overlapping the bottom-center of the avatar (100% readable)
-            Surface(
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .size(if (isFirst) 24.dp else 22.dp),
-                shape = CircleShape,
-                color = if (isFirst) CamelGold else if (rank == 2) PalmEmerald else CamelGoldDeep,
-                border = BorderStroke(1.8.dp, SurfaceIvory),
-                shadowElevation = 2.dp
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Text(
-                        text = "$rank",
-                        fontFamily = ReadexProFont,
-                        fontWeight = FontWeight.ExtraBold,
-                        fontSize = if (isFirst) 12.sp else 11.sp,
-                        color = OnEmerald,
-                        textAlign = TextAlign.Center
-                    )
-                }
-            }
+            RankNumberBadge(rank = rank, size = if (isFirst) 24.dp else 22.dp)
         }
 
         Spacer(Modifier.height(6.dp))
@@ -389,67 +324,52 @@ private fun PodiumColumn(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(animatedHeight)
-                .clip(RoundedCornerShape(topStart = 20.dp, topEnd = if (isFirst) 10.dp else 18.dp, bottomStart = 8.dp, bottomEnd = 8.dp))
-                .background(pedestalBrush)
+                .clip(RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp, bottomStart = 6.dp, bottomEnd = 6.dp))
+                .background(
+                    if (isFirst) Brush.verticalGradient(listOf(CamelGold, CamelGoldDeep))
+                    else Brush.verticalGradient(listOf(pedestalColor, pedestalColor.copy(alpha = 0.85f)))
+                )
                 .border(
-                    width = if (isFirst) 1.dp else 0.6.dp,
-                    color = ringColor.copy(alpha = 0.42f),
-                    shape = RoundedCornerShape(topStart = 20.dp, topEnd = if (isFirst) 10.dp else 18.dp, bottomStart = 8.dp, bottomEnd = 8.dp)
+                    width = 1.dp,
+                    color = if (isFirst) CamelGoldDeep.copy(alpha = 0.5f) else colors.outline,
+                    shape = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp, bottomStart = 6.dp, bottomEnd = 6.dp)
                 )
                 .padding(horizontal = 6.dp, vertical = 10.dp),
             contentAlignment = Alignment.Center
         ) {
-            // Signature lapis dot echo of the official Taraqqub logo's top terracotta winner block
-            if (isFirst) {
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .padding(top = 4.dp, end = 4.dp)
-                        .size(12.dp)
-                        .background(PalmEmerald, CircleShape)
-                )
-            }
             AnimatedContent(
                 targetState = winner,
                 transitionSpec = {
-                    (fadeIn(tween(220)) + slideInVertically { it / 3 }) togetherWith fadeOut(tween(120))
+                    (fadeIn(tween(200)) + slideInVertically { it / 4 }) togetherWith fadeOut(tween(120))
                 },
                 label = "pedestal_text_$rank"
             ) { currentWinner ->
                 if (currentWinner == null) {
                     Text(
-                        text = "بانتظار...",
+                        text = "—",
                         style = MaterialTheme.typography.bodySmall,
-                        color = if (isFirst) OnEmerald.copy(alpha = 0.85f) else UmberSecondary.copy(alpha = 0.72f),
+                        color = textColor.copy(alpha = 0.65f),
                         textAlign = TextAlign.Center
                     )
                 } else {
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         Text(
                             text = currentWinner.displayName,
-                            style = if (isFirst) MaterialTheme.typography.titleMedium else MaterialTheme.typography.bodySmall,
+                            style = if (isFirst) MaterialTheme.typography.titleSmall else MaterialTheme.typography.bodySmall,
                             fontWeight = FontWeight.Bold,
-                            color = if (isFirst) OnEmerald else EspressoInk,
+                            color = textColor,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             textAlign = TextAlign.Center
                         )
-                        Surface(
-                            shape = CircleShape,
-                            color = SurfaceIvory.copy(alpha = 0.94f)
-                        ) {
-                            Text(
-                                text = formatDeltaSeconds(currentWinner.deltaFromStartMs),
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = if (isFirst) CamelGoldDeep else EspressoInk,
-                                fontFamily = ReadexProFont,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
+                        Text(
+                            text = formatDeltaSeconds(currentWinner.deltaFromStartMs),
+                            style = TabularNumericStyle.copy(fontSize = 12.sp),
+                            color = if (isFirst) OnEmerald.copy(alpha = 0.90f) else colors.onSurfaceVariant
+                        )
                     }
                 }
             }
@@ -462,11 +382,12 @@ private fun SmallAvatar(
     avatarUrl: String,
     displayName: String,
     ringColor: Color,
-    size: androidx.compose.ui.unit.Dp
+    size: Dp
 ) {
     val context = LocalContext.current
+    val colors = MaterialTheme.colorScheme
     if (avatarUrl.startsWith("https://")) {
-        val request = remember(avatarUrl) {
+        val request = remember(avatarUrl, context) {
             ImageRequest.Builder(context)
                 .data(avatarUrl)
                 .crossfade(true)
@@ -482,190 +403,29 @@ private fun SmallAvatar(
             modifier = Modifier
                 .size(size)
                 .clip(CircleShape)
-                .background(SurfaceIvory)
-                .border(2.5.dp, ringColor, CircleShape)
+                .background(colors.surfaceVariant)
+                .border(2.dp, ringColor, CircleShape)
         )
     } else {
         Box(
             modifier = Modifier
                 .size(size)
-                .background(SurfaceSand, CircleShape)
-                .border(2.5.dp, ringColor, CircleShape),
+                .background(colors.surfaceVariant, CircleShape)
+                .border(2.dp, ringColor, CircleShape),
             contentAlignment = Alignment.Center
         ) {
             if (displayName.isBlank()) {
                 Icon(
                     imageVector = Icons.Filled.Person,
                     contentDescription = null,
-                    tint = SandstoneMuted,
+                    tint = colors.onSurfaceVariant,
                     modifier = Modifier.size(size * 0.55f)
                 )
             } else {
                 Text(
                     text = displayName.take(1),
                     style = MaterialTheme.typography.titleMedium,
-                    color = EspressoInk
-                )
-            }
-        }
-    }
-}
-
-@Composable
-fun DeveloperAttributionFooter(
-    onOpenTikTok: () -> Unit,
-    modifier: Modifier = Modifier,
-    featured: Boolean = false
-) {
-    if (featured) {
-        Surface(
-            modifier = modifier
-                .fillMaxWidth()
-                .clickable(onClick = onOpenTikTok)
-                .testTag("developer_attribution_card"),
-            shape = RoundedCornerShape(24.dp),
-            color = PalmEmerald,
-            border = BorderStroke(1.3.dp, CamelGold.copy(alpha = 0.55f)),
-            shadowElevation = 6.dp
-        ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(
-                        Brush.horizontalGradient(
-                            listOf(
-                                PalmEmerald,
-                                Color(0xFF132946),
-                                PalmEmerald
-                            )
-                        )
-                    )
-                    .padding(horizontal = 20.dp, vertical = 20.dp)
-            ) {
-                Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(16.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(14.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(68.dp)
-                                .shadow(6.dp, CircleShape)
-                                .clip(CircleShape)
-                                .border(2.2.dp, CamelGold, CircleShape)
-                        ) {
-                            Image(
-                                painter = painterResource(id = R.drawable.img_dev_rabiee_badge_1798051490312),
-                                contentDescription = "شعار المطور ربيع العراقي",
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier.fillMaxSize()
-                            )
-                        }
-
-                        Column(
-                            modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            Text(
-                                text = "من تطوير ربيع العراقي",
-                                style = MaterialTheme.typography.headlineSmall,
-                                color = OnEmerald,
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 2
-                            )
-                            Text(
-                                text = "الصفحة الرسمية على تيك توك",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = OnEmerald.copy(alpha = 0.78f),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
-
-                    TaraqqubTactileButton(
-                        text = "فتح حساب تيك توك",
-                        onClick = onOpenTikTok,
-                        trailingIcon = Icons.AutoMirrored.Filled.OpenInNew,
-                        containerColor = CamelGold,
-                        contentColor = OnEmerald,
-                        lipColor = Color(0xFF9F361C),
-                        height = 50.dp,
-                        contentPadding = PaddingValues(horizontal = 16.dp),
-                        modifier = Modifier.testTag("open_developer_tiktok_button")
-                    )
-                }
-            }
-        }
-    } else {
-        Surface(
-            modifier = modifier
-                .fillMaxWidth()
-                .clickable(onClick = onOpenTikTok)
-                .testTag("developer_attribution_card"),
-            shape = RoundedCornerShape(20.dp),
-            color = SurfaceIvory,
-            border = BorderStroke(1.dp, SandBorder),
-            shadowElevation = 2.dp
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 14.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(50.dp)
-                            .clip(CircleShape)
-                            .border(1.8.dp, CamelGold.copy(alpha = 0.85f), CircleShape)
-                    ) {
-                        Image(
-                            painter = painterResource(id = R.drawable.img_dev_rabiee_badge_1798051490312),
-                            contentDescription = "شعار المطور ربيع العراقي",
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier.fillMaxSize()
-                        )
-                    }
-                    Column(
-                        modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(2.dp)
-                    ) {
-                        Text(
-                            text = "من تطوير ربيع العراقي",
-                            style = MaterialTheme.typography.titleLarge,
-                            color = PalmEmerald,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 2
-                        )
-                        Text(
-                            text = "حساب المطور على تيك توك",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = UmberSecondary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
-                TaraqqubTactileButton(
-                    text = "فتح حساب تيك توك",
-                    onClick = onOpenTikTok,
-                    trailingIcon = Icons.AutoMirrored.Filled.OpenInNew,
-                    containerColor = CamelGoldSoft,
-                    contentColor = CamelGoldDeep,
-                    borderColor = CamelGold.copy(alpha = 0.65f),
-                    height = 48.dp,
-                    contentPadding = PaddingValues(horizontal = 16.dp),
-                    modifier = Modifier.testTag("open_developer_tiktok_button")
+                    color = colors.onSurface
                 )
             }
         }
@@ -673,8 +433,155 @@ fun DeveloperAttributionFooter(
 }
 
 /**
- * Tactile 3D physical button crafted for Taraqqub:
- * Features a crisp extruded bottom rim/lip that physically depresses on press with subtle haptics.
+ * Refined Iraqi developer attribution footer.
+ * `featured = true` renders on a calm Midnight Tigris stage in Settings.
+ * `featured = false` renders as a quiet editorial row on mineral paper / midnight canvas.
+ */
+@Composable
+fun DeveloperAttributionFooter(
+    onOpenTikTok: () -> Unit,
+    modifier: Modifier = Modifier,
+    featured: Boolean = false
+) {
+    val colors = MaterialTheme.colorScheme
+    if (featured) {
+        Surface(
+            modifier = modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(20.dp))
+                .clickable(onClick = onOpenTikTok)
+                .testTag("developer_attribution_card"),
+            shape = RoundedCornerShape(20.dp),
+            color = StageDeepMid,
+            border = BorderStroke(1.dp, NightBorder.copy(alpha = 0.7f))
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(
+                        Brush.verticalGradient(listOf(StageDeepTop, StageDeepMid, StageDeepBottom))
+                    )
+                    .padding(18.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Image(
+                        painter = painterResource(id = R.drawable.img_dev_rabiee_badge_1798051490312),
+                        contentDescription = "شعار المطور ربيع العراقي",
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .size(56.dp)
+                            .clip(CircleShape)
+                            .border(1.5.dp, CamelGold.copy(alpha = 0.85f), CircleShape)
+                    )
+
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Text(
+                            text = "تطوير ربيع العراقي — العراق",
+                            style = MaterialTheme.typography.titleLarge,
+                            color = NightInk,
+                            maxLines = 2
+                        )
+                        Text(
+                            text = "الصفحة الرسمية على تيك توك",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = NightInkMuted,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+
+                TaraqqubTactileButton(
+                    text = "فتح حساب تيك توك",
+                    onClick = onOpenTikTok,
+                    trailingIcon = Icons.AutoMirrored.Filled.OpenInNew,
+                    containerColor = CamelGold,
+                    contentColor = OnEmerald,
+                    lipColor = CamelGoldDeep,
+                    height = 48.dp,
+                    contentPadding = PaddingValues(horizontal = 16.dp),
+                    modifier = Modifier.testTag("open_developer_tiktok_button")
+                )
+            }
+        }
+    } else {
+        Surface(
+            modifier = modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(16.dp))
+                .clickable(onClick = onOpenTikTok)
+                .testTag("developer_attribution_card"),
+            shape = RoundedCornerShape(16.dp),
+            color = colors.surface,
+            border = BorderStroke(1.dp, colors.outlineVariant)
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Image(
+                    painter = painterResource(id = R.drawable.img_dev_rabiee_badge_1798051490312),
+                    contentDescription = "شعار المطور ربيع العراقي",
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .size(44.dp)
+                        .clip(CircleShape)
+                        .border(1.5.dp, colors.secondary.copy(alpha = 0.75f), CircleShape)
+                )
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    Text(
+                        text = "تطوير ربيع العراقي — العراق",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = colors.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = "حساب المطور الرسمي على تيك توك",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .size(48.dp)
+                        .clip(CircleShape)
+                        .clickable(onClick = onOpenTikTok)
+                        .testTag("open_developer_tiktok_button"),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.OpenInNew,
+                        contentDescription = "فتح حساب تيك توك",
+                        tint = colors.primary,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Crisp tactile control button crafted for Taraqqub:
+ * - Physical bottom lip depresses smoothly using graphicsLayer translationY (Draw phase only!).
+ * - Guaranteed >= 48dp touch height and crisp light/dark disabled states.
  */
 @Composable
 fun TaraqqubTactileButton(
@@ -684,38 +591,42 @@ fun TaraqqubTactileButton(
     leadingIcon: ImageVector? = null,
     trailingIcon: ImageVector? = null,
     enabled: Boolean = true,
-    containerColor: Color = PalmEmerald,
-    contentColor: Color = OnEmerald,
+    containerColor: Color = MaterialTheme.colorScheme.primary,
+    contentColor: Color = MaterialTheme.colorScheme.onPrimary,
     lipColor: Color? = null,
     borderColor: Color = Color.Transparent,
     height: Dp = 52.dp,
-    lipHeight: Dp = 3.dp,
+    lipHeight: Dp = 2.5.dp,
     cornerRadius: Dp = 14.dp,
-    contentPadding: PaddingValues = PaddingValues(horizontal = 12.dp),
+    contentPadding: PaddingValues = PaddingValues(horizontal = 14.dp),
     fillMaxWidth: Boolean = true
 ) {
+    val colors = MaterialTheme.colorScheme
+    val density = LocalDensity.current
     val haptic = LocalHapticFeedback.current
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
-    val pressOffset by animateDpAsState(
-        targetValue = if (isPressed && enabled) lipHeight - 0.5.dp else 0.dp,
+    val pressFraction by animateFloatAsState(
+        targetValue = if (isPressed && enabled) 1f else 0f,
         animationSpec = spring(stiffness = Spring.StiffnessHigh),
-        label = "tactile_press_offset"
+        label = "tactile_press_fraction"
     )
-    val effectiveContainer = if (enabled) containerColor else SurfaceSand
-    val effectiveContent = if (enabled) contentColor else SandstoneMuted
+    val effectiveContainer = if (enabled) containerColor else colors.surfaceVariant
+    val effectiveContent = if (enabled) contentColor else colors.onSurfaceVariant.copy(alpha = 0.55f)
     val effectiveLip = when {
-        !enabled -> SandBorder
+        !enabled -> colors.outlineVariant
         lipColor != null -> lipColor
-        else -> lerp(containerColor, Color.Black, 0.28f)
+        else -> lerp(containerColor, Color.Black, 0.24f)
     }
     val shape = RoundedCornerShape(cornerRadius)
-    val faceHeight = (height - lipHeight).coerceAtLeast(42.dp)
+    val safeHeight = height.coerceAtLeast(48.dp)
+    val faceHeight = (safeHeight - lipHeight).coerceAtLeast(44.dp)
+    val maxShiftPx = with(density) { (lipHeight - 0.5.dp).coerceAtLeast(0.dp).toPx() }
 
     Box(
         modifier = modifier
             .then(if (fillMaxWidth) Modifier.fillMaxWidth() else Modifier)
-            .height(height)
+            .height(safeHeight)
             .clickable(
                 interactionSource = interactionSource,
                 indication = null,
@@ -726,7 +637,6 @@ fun TaraqqubTactileButton(
                 }
             )
     ) {
-        // Solid physical bottom lip
         Box(
             modifier = Modifier
                 .then(
@@ -735,16 +645,17 @@ fun TaraqqubTactileButton(
                 )
                 .background(effectiveLip, shape)
         )
-        // Top clickable face with material ripple
         Surface(
             modifier = Modifier
                 .then(if (fillMaxWidth) Modifier.fillMaxWidth() else Modifier)
                 .height(faceHeight)
-                .offset(y = pressOffset)
+                .graphicsLayer {
+                    translationY = pressFraction * maxShiftPx
+                }
                 .clip(shape),
             shape = shape,
             color = effectiveContainer,
-            border = if (borderColor != Color.Transparent) BorderStroke(1.1.dp, borderColor) else null
+            border = if (borderColor != Color.Transparent) BorderStroke(1.dp, borderColor) else null
         ) {
             Row(
                 modifier = Modifier
@@ -761,19 +672,19 @@ fun TaraqqubTactileButton(
                         tint = effectiveContent,
                         modifier = Modifier.size(18.dp)
                     )
-                    Spacer(Modifier.width(6.dp))
+                    Spacer(Modifier.width(7.dp))
                 }
                 Text(
                     text = text,
                     style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.Bold,
+                    fontWeight = FontWeight.SemiBold,
                     color = effectiveContent,
                     maxLines = 1,
                     softWrap = false,
                     overflow = TextOverflow.Ellipsis
                 )
                 if (trailingIcon != null) {
-                    Spacer(Modifier.width(5.dp))
+                    Spacer(Modifier.width(6.dp))
                     Icon(
                         imageVector = trailingIcon,
                         contentDescription = null,
@@ -787,7 +698,7 @@ fun TaraqqubTactileButton(
 }
 
 /**
- * Tactile square physical icon button matching TaraqqubTactileButton height & depression feel.
+ * Tactile square physical icon button matching TaraqqubTactileButton height & feel.
  */
 @Composable
 fun TaraqqubTactileIconButton(
@@ -796,30 +707,34 @@ fun TaraqqubTactileIconButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
-    containerColor: Color = SurfaceIvory,
-    iconTint: Color = UmberSecondary,
-    borderColor: Color = SandBorder,
+    containerColor: Color = MaterialTheme.colorScheme.surface,
+    iconTint: Color = MaterialTheme.colorScheme.onSurfaceVariant,
+    borderColor: Color = MaterialTheme.colorScheme.outline,
     size: Dp = 52.dp,
-    lipHeight: Dp = 3.dp,
+    lipHeight: Dp = 2.5.dp,
     cornerRadius: Dp = 14.dp
 ) {
+    val colors = MaterialTheme.colorScheme
+    val density = LocalDensity.current
     val haptic = LocalHapticFeedback.current
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
-    val pressOffset by animateDpAsState(
-        targetValue = if (isPressed && enabled) lipHeight - 0.5.dp else 0.dp,
+    val pressFraction by animateFloatAsState(
+        targetValue = if (isPressed && enabled) 1f else 0f,
         animationSpec = spring(stiffness = Spring.StiffnessHigh),
-        label = "tactile_icon_offset"
+        label = "tactile_icon_fraction"
     )
     val shape = RoundedCornerShape(cornerRadius)
-    val faceHeight = (size - lipHeight).coerceAtLeast(42.dp)
+    val safeSize = size.coerceAtLeast(48.dp)
+    val faceHeight = (safeSize - lipHeight).coerceAtLeast(44.dp)
+    val maxShiftPx = with(density) { (lipHeight - 0.5.dp).coerceAtLeast(0.dp).toPx() }
 
     Box(
         modifier = modifier
-            .size(width = size, height = size)
+            .size(width = safeSize, height = safeSize)
             .clickable(
                 interactionSource = interactionSource,
-                indication = ripple(bounded = true, radius = size / 2),
+                indication = ripple(bounded = true, radius = safeSize / 2),
                 enabled = enabled,
                 onClick = {
                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -838,16 +753,18 @@ fun TaraqqubTactileIconButton(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(faceHeight)
-                .offset(y = pressOffset),
+                .graphicsLayer {
+                    translationY = pressFraction * maxShiftPx
+                },
             shape = shape,
             color = containerColor,
-            border = BorderStroke(1.1.dp, borderColor)
+            border = BorderStroke(1.dp, borderColor)
         ) {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Icon(
                     imageVector = icon,
                     contentDescription = contentDescription,
-                    tint = if (enabled) iconTint else SandstoneMuted,
+                    tint = if (enabled) iconTint else colors.onSurfaceVariant.copy(alpha = 0.45f),
                     modifier = Modifier.size(21.dp)
                 )
             }

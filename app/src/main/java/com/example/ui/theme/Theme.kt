@@ -10,7 +10,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.unit.dp
 import com.example.data.model.AppAppearance
 
-private val TaraqqubLapisLightScheme = lightColorScheme(
+private val TaraqqubTigrisLightScheme = lightColorScheme(
     primary = PalmEmerald,
     onPrimary = OnEmerald,
     primaryContainer = PalmEmeraldSoft,
@@ -19,10 +19,10 @@ private val TaraqqubLapisLightScheme = lightColorScheme(
     onSecondary = OnEmerald,
     secondaryContainer = CamelGoldSoft,
     onSecondaryContainer = CamelGoldDeep,
-    tertiary = LiveCrimson,
+    tertiary = OchreWarning,
     onTertiary = OnEmerald,
-    tertiaryContainer = LiveCrimsonSoft,
-    onTertiaryContainer = LiveCrimson,
+    tertiaryContainer = OchreSoft,
+    onTertiaryContainer = OchreWarning,
     background = AlabasterCanvas,
     onBackground = EspressoInk,
     surface = SurfaceIvory,
@@ -46,10 +46,10 @@ private val TaraqqubMidnightDarkScheme = darkColorScheme(
     onSecondary = NightOnPrimary,
     secondaryContainer = NightCopperSoft,
     onSecondaryContainer = NightCopper,
-    tertiary = NightDanger,
-    onTertiary = NightDangerSoft,
-    tertiaryContainer = NightDangerSoft,
-    onTertiaryContainer = NightDanger,
+    tertiary = NightWarning,
+    onTertiary = NightOnPrimary,
+    tertiaryContainer = NightWarningSoft,
+    onTertiaryContainer = NightWarning,
     background = NightCanvas,
     onBackground = NightInk,
     surface = NightSurface,
@@ -65,10 +65,10 @@ private val TaraqqubMidnightDarkScheme = darkColorScheme(
 )
 
 val TaraqqubShapes = Shapes(
-    small = RoundedCornerShape(12.dp),
-    medium = RoundedCornerShape(18.dp),
-    large = RoundedCornerShape(24.dp),
-    extraLarge = RoundedCornerShape(30.dp)
+    small = RoundedCornerShape(10.dp),
+    medium = RoundedCornerShape(14.dp),
+    large = RoundedCornerShape(20.dp),
+    extraLarge = RoundedCornerShape(28.dp)
 )
 
 @Composable
@@ -82,10 +82,9 @@ fun TaraqqubTheme(
         AppAppearance.SYSTEM -> isSystemInDarkTheme()
     }
     MaterialTheme(
-        colorScheme = if (useDark) TaraqqubMidnightDarkScheme else TaraqqubLapisLightScheme,
+        colorScheme = if (useDark) TaraqqubMidnightDarkScheme else TaraqqubTigrisLightScheme,
         typography = TaraqqubTypography,
         shapes = TaraqqubShapes,
         content = content
     )
 }
-

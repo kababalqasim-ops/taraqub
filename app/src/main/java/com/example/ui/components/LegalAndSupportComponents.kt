@@ -9,14 +9,15 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.OpenInNew
 import androidx.compose.material.icons.filled.SupportAgent
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -30,6 +31,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -38,10 +40,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.example.data.model.SupportCategory
 
@@ -79,14 +83,16 @@ fun LegalDocumentDialog(
     documentType: LegalDocumentType,
     onDismiss: () -> Unit
 ) {
+    val colors = MaterialTheme.colorScheme
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = MaterialTheme.colorScheme.surface,
+        containerColor = colors.surface,
+        shape = RoundedCornerShape(24.dp),
         title = {
             Text(
                 text = documentType.title,
                 style = MaterialTheme.typography.headlineSmall,
-                color = MaterialTheme.colorScheme.onSurface
+                color = colors.onSurface
             )
         },
         text = {
@@ -103,23 +109,23 @@ fun LegalDocumentDialog(
                             text = heading,
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.primary
+                            color = colors.primary
                         )
                         Text(
                             text = body,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = colors.onSurfaceVariant
                         )
                     }
                     if (idx < documentType.sections.lastIndex) {
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                        HorizontalDivider(color = colors.outlineVariant)
                     }
                 }
             }
         },
         confirmButton = {
             TextButton(onClick = onDismiss) {
-                Text("إغلاق", color = MaterialTheme.colorScheme.primary)
+                Text("إغلاق", color = colors.primary, style = MaterialTheme.typography.labelLarge)
             }
         }
     )
@@ -133,23 +139,26 @@ fun SupportCenterSheet(
     onSubmitReport: (category: SupportCategory, message: String, onSuccess: (String) -> Unit) -> Unit,
     onOpenDeveloperTikTok: () -> Unit
 ) {
-    var selectedCategory by remember { mutableStateOf(SupportCategory.BUG) }
-    var messageDraft by remember { mutableStateOf("") }
+    val colors = MaterialTheme.colorScheme
+    var selectedCategory by rememberSaveable { mutableStateOf(SupportCategory.BUG) }
+    var messageDraft by rememberSaveable { mutableStateOf("") }
     var validationError by remember { mutableStateOf<String?>(null) }
-    var submittedRef by remember { mutableStateOf<String?>(null) }
+    var submittedRef by rememberSaveable { mutableStateOf<String?>(null) }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = MaterialTheme.colorScheme.surface,
+        containerColor = colors.surface,
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .imePadding()
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 28.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -163,16 +172,16 @@ fun SupportCenterSheet(
                     Icon(
                         imageVector = Icons.Filled.SupportAgent,
                         contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary
+                        tint = colors.primary
                     )
                     Text(
                         text = "مركز الدعم والتواصل",
                         style = MaterialTheme.typography.headlineSmall,
-                        color = MaterialTheme.colorScheme.onSurface
+                        color = colors.onSurface
                     )
                 }
                 IconButton(onClick = onDismiss) {
-                    Icon(Icons.Filled.Close, contentDescription = "إغلاق")
+                    Icon(Icons.Filled.Close, contentDescription = "إغلاق", tint = colors.onSurfaceVariant)
                 }
             }
 
@@ -180,8 +189,8 @@ fun SupportCenterSheet(
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(16.dp),
-                    color = MaterialTheme.colorScheme.primaryContainer,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.25f))
+                    color = colors.primaryContainer,
+                    border = BorderStroke(1.dp, colors.primary.copy(alpha = 0.25f))
                 ) {
                     Column(
                         modifier = Modifier.padding(16.dp),
@@ -190,58 +199,70 @@ fun SupportCenterSheet(
                         Text(
                             text = "تم استلام بلاغك بنجاح",
                             style = MaterialTheme.typography.titleMedium,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            color = colors.onPrimaryContainer,
                             fontWeight = FontWeight.Bold
                         )
                         Text(
                             text = "رقم المرجع: $submittedRef",
                             style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer
+                            color = colors.onPrimaryContainer
                         )
                         Text(
                             text = "لا ترسل كلمات المرور أو رموز التحقق في أي رسالة.",
                             style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            color = colors.onSurfaceVariant
                         )
                     }
                 }
                 Button(
                     onClick = onDismiss,
-                    modifier = Modifier.fillMaxWidth().height(48.dp)
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(50.dp),
+                    shape = RoundedCornerShape(14.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = colors.primary,
+                        contentColor = colors.onPrimary
+                    )
                 ) {
                     Text("حسناً")
                 }
             } else {
                 Text(
-                    text = "اختر تصنيف الرسالة واكتب تفاصيل المشكلة أو الاقتراح (لا تشارك كلمة المرور أو أي مفتاح سري).",
+                    text = "اختر تصنيف الرسالة واكتب تفاصيل المشكلة أو الاقتراح دون مشاركة كلمة المرور أو أي مفتاح سري.",
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = colors.onSurfaceVariant
                 )
 
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     SupportCategory.entries.chunked(3).forEach { rowCategories ->
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             rowCategories.forEach { category ->
                                 val selected = category == selectedCategory
                                 Surface(
                                     modifier = Modifier
                                         .weight(1f)
+                                        .heightIn(min = 48.dp)
                                         .clickable { selectedCategory = category },
                                     shape = RoundedCornerShape(12.dp),
-                                    color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
+                                    color = if (selected) colors.primary else colors.surfaceVariant,
                                     border = BorderStroke(
                                         1.dp,
-                                        if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline
+                                        if (selected) colors.primary else colors.outlineVariant
                                     )
                                 ) {
                                     Text(
                                         text = category.label,
-                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 10.dp),
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 8.dp, vertical = 12.dp),
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = if (selected) colors.onPrimary else colors.onSurfaceVariant,
+                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                        textAlign = TextAlign.Center,
                                         maxLines = 1
                                     )
                                 }
@@ -266,7 +287,12 @@ fun SupportCenterSheet(
                     minLines = 3,
                     maxLines = 6,
                     modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(14.dp)
+                    shape = RoundedCornerShape(14.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = colors.primary,
+                        unfocusedBorderColor = colors.outline,
+                        focusedLabelColor = colors.primary
+                    )
                 )
 
                 Button(
@@ -281,30 +307,37 @@ fun SupportCenterSheet(
                         }
                     },
                     enabled = !isSubmitting,
-                    modifier = Modifier.fillMaxWidth().height(50.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(52.dp),
+                    shape = RoundedCornerShape(14.dp),
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.primary,
-                        contentColor = MaterialTheme.colorScheme.onPrimary
+                        containerColor = colors.primary,
+                        contentColor = colors.onPrimary
                     )
                 ) {
                     if (isSubmitting) {
                         CircularProgressIndicator(
                             modifier = Modifier.size(20.dp),
                             strokeWidth = 2.dp,
-                            color = MaterialTheme.colorScheme.onPrimary
+                            color = colors.onPrimary
                         )
                     } else {
                         Text("إرسال البلاغ")
                     }
                 }
 
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                HorizontalDivider(color = colors.outlineVariant)
 
                 OutlinedButton(
                     onClick = onOpenDeveloperTikTok,
-                    modifier = Modifier.fillMaxWidth().height(48.dp)
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp),
+                    shape = RoundedCornerShape(14.dp),
+                    border = BorderStroke(1.dp, colors.outline)
                 ) {
-                    Icon(Icons.Filled.OpenInNew, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.size(8.dp))
                     Text("التواصل المباشر عبر صفحة المطور")
                 }

@@ -21,12 +21,17 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.NavigateNext
 import androidx.compose.material.icons.filled.AddPhotoAlternate
@@ -38,10 +43,11 @@ import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Speed
+import androidx.compose.material.icons.filled.Tv
 import androidx.compose.material.icons.filled.Wifi
 import androidx.compose.material.icons.filled.WifiOff
-import androidx.compose.material.icons.filled.Tv
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -62,7 +68,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
@@ -81,6 +86,7 @@ import com.example.data.model.LiveConnectionStatus
 import com.example.data.model.QueueItem
 import com.example.data.model.UserProfile
 import com.example.data.model.WinnerDisplayMode
+import com.example.domain.ArabicNormalizer
 import com.example.ui.components.LiveStatusBadge
 import com.example.ui.components.TaraqqubTactileButton
 import com.example.ui.components.TaraqqubTactileIconButton
@@ -88,24 +94,17 @@ import com.example.ui.components.WinnerModeSwitcher
 import com.example.ui.components.WinnersShowcase
 import com.example.ui.components.formatQueueCounter
 import com.example.ui.state.LiveBoardState
-import com.example.ui.theme.AlabasterCanvas
+import com.example.ui.theme.BrandWordmarkCompactStyle
 import com.example.ui.theme.CamelGold
-import com.example.ui.theme.CamelGoldDeep
-import com.example.ui.theme.CamelGoldSoft
-import com.example.ui.theme.EspressoInk
-import com.example.ui.theme.LiveCrimson
-import com.example.ui.theme.LiveCrimsonSoft
 import com.example.ui.theme.LogoRibbonStageBackdrop
-import com.example.ui.theme.OchreSoft
-import com.example.ui.theme.OchreWarning
+import com.example.ui.theme.NightInk
+import com.example.ui.theme.NightInkMuted
+import com.example.ui.theme.NightWarning
 import com.example.ui.theme.OnEmerald
-import com.example.ui.theme.PalmEmerald
-import com.example.ui.theme.PalmEmeraldLight
-import com.example.ui.theme.PalmEmeraldSoft
-import com.example.ui.theme.ReadexProFont
-import com.example.ui.theme.SandBorder
-import com.example.ui.theme.SurfaceIvory
-import com.example.ui.theme.UmberSecondary
+import com.example.ui.theme.StageDeepBottom
+import com.example.ui.theme.StageDeepMid
+import com.example.ui.theme.StageDeepTop
+import com.example.ui.theme.TabularNumericStyle
 import com.example.ui.theme.stageBottomArcShape
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -113,11 +112,11 @@ import kotlinx.coroutines.withContext
 import java.io.File
 
 /**
- * Pure, broadcast-safe Live Winners Board:
- * - Floating Midnight Lapis stage dedicated strictly to the customizable Stream Logo & Creator Name.
- * - Slim status bar uniting Question number & LiveStatusBadge with minimal vertical footprint.
- * - Multi-mode numbered Winners Showcase (Pyramid, Sequence, Champion, Grid).
- * - Speed/latency telemetry lives inside the Automatic Connection sheet; test modes live in Settings.
+ * Primary Live Control Room (غرفة تحكم ترقّب):
+ * - Calm Midnight Tigris header stage dedicated to the customizable Stream Logo & Creator Name.
+ * - Unboxed round metadata & LiveStatusBadge line (zero candy pills).
+ * - Dominant Winners Showcase with 6 broadcast layouts & bounded arrival cue.
+ * - Ergonomic bottom tactile controls dock + safe Audience Screen launch.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -141,6 +140,7 @@ fun LiveBoardScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val colors = MaterialTheme.colorScheme
+    val listState = rememberLazyListState()
 
     var usernameDraft by remember(profile.tiktokUsername, liveState.connectedUsername) {
         mutableStateOf(liveState.connectedUsername.ifBlank { profile.tiktokUsername })
@@ -181,27 +181,25 @@ fun LiveBoardScreen(
     }
 
     LazyColumn(
+        state = listState,
         modifier = modifier
             .fillMaxSize()
             .background(colors.background),
         contentPadding = PaddingValues(bottom = 108.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        // Floating Midnight Tigris Lapis Stage — dedicated to Customizable Stream Logo & Creator Name
-        item {
+        // Midnight Tigris Stage — dedicated strictly to brand mark & customizable stream identity
+        item(key = "hero_stage", contentType = "stage") {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(stageBottomArcShape(28.dp))
-                    .background(
-                        Brush.verticalGradient(
-                            listOf(PalmEmerald, Color(0xFF10243E), PalmEmeraldLight.copy(alpha = 0.94f))
-                        )
-                    )
+                    .clip(stageBottomArcShape(26.dp))
+                    .background(Brush.verticalGradient(listOf(StageDeepTop, StageDeepMid, StageDeepBottom)))
             ) {
                 LogoRibbonStageBackdrop(
                     accentColor = CamelGold,
-                    lineColor = OnEmerald,
+                    lineColor = NightInk,
                     modifier = Modifier.matchParentSize()
                 )
 
@@ -210,19 +208,20 @@ fun LiveBoardScreen(
                         .fillMaxWidth()
                         .statusBarsPadding()
                         .padding(horizontal = 18.dp)
-                        .padding(top = 10.dp, bottom = 26.dp),
+                        .padding(top = 10.dp, bottom = 24.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    // Compact dedicated app brand mark + connection button
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .widthIn(max = 680.dp)
+                            .fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             Image(
                                 painter = painterResource(id = R.drawable.taraqqub_icon_fg),
@@ -230,20 +229,21 @@ fun LiveBoardScreen(
                                 modifier = Modifier
                                     .size(28.dp)
                                     .clip(RoundedCornerShape(8.dp))
-                                    .border(1.dp, CamelGold.copy(alpha = 0.65f), RoundedCornerShape(8.dp))
+                                    .border(1.dp, CamelGold.copy(alpha = 0.7f), RoundedCornerShape(8.dp))
                             )
                             Text(
                                 text = "ترقّب",
-                                style = MaterialTheme.typography.titleLarge,
-                                color = OnEmerald.copy(alpha = 0.92f)
+                                style = BrandWordmarkCompactStyle,
+                                color = NightInk
                             )
                         }
 
                         IconButton(
                             onClick = { showConnectSheet = true },
                             modifier = Modifier
+                                .size(48.dp)
                                 .background(
-                                    if (isConnected) CamelGold.copy(alpha = 0.30f) else OnEmerald.copy(alpha = 0.14f),
+                                    if (isConnected) CamelGold.copy(alpha = 0.28f) else NightInk.copy(alpha = 0.12f),
                                     CircleShape
                                 )
                                 .testTag("open_connect_sheet_button")
@@ -251,17 +251,17 @@ fun LiveBoardScreen(
                             Icon(
                                 imageVector = if (isConnected) Icons.Filled.Wifi else Icons.Filled.WifiOff,
                                 contentDescription = "اتصال البث التلقائي",
-                                tint = OnEmerald
+                                tint = NightInk
                             )
                         }
                     }
 
-                    // Customizable Stream Logo & Creator Nickname (tap to personalize)
+                    // Customizable Stream Logo & Creator Name
                     Column(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(22.dp))
+                            .clip(RoundedCornerShape(20.dp))
                             .clickable { showBrandSheet = true }
-                            .padding(horizontal = 18.dp, vertical = 6.dp)
+                            .padding(horizontal = 18.dp, vertical = 4.dp)
                             .testTag("customize_stream_brand_area"),
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -269,11 +269,10 @@ fun LiveBoardScreen(
                         Box(contentAlignment = Alignment.BottomEnd) {
                             Box(
                                 modifier = Modifier
-                                    .size(86.dp)
-                                    .shadow(14.dp, CircleShape, ambientColor = CamelGold.copy(alpha = 0.45f))
+                                    .size(82.dp)
                                     .clip(CircleShape)
-                                    .background(OnEmerald.copy(alpha = 0.08f))
-                                    .border(2.4.dp, CamelGold.copy(alpha = 0.85f), CircleShape),
+                                    .background(NightInk.copy(alpha = 0.08f))
+                                    .border(2.dp, CamelGold.copy(alpha = 0.85f), CircleShape),
                                 contentAlignment = Alignment.Center
                             ) {
                                 if (logoFile != null) {
@@ -299,7 +298,7 @@ fun LiveBoardScreen(
                                 modifier = Modifier.size(26.dp),
                                 shape = CircleShape,
                                 color = CamelGold,
-                                border = BorderStroke(1.5.dp, PalmEmerald)
+                                border = BorderStroke(1.5.dp, StageDeepMid)
                             ) {
                                 Box(contentAlignment = Alignment.Center) {
                                     Icon(
@@ -316,8 +315,7 @@ fun LiveBoardScreen(
                             text = liveState.streamBrandName.ifBlank { "اضغط لتخصيص اسم البث" },
                             style = if (liveState.streamBrandName.isNotBlank()) MaterialTheme.typography.headlineSmall
                             else MaterialTheme.typography.titleMedium,
-                            color = if (liveState.streamBrandName.isNotBlank()) OnEmerald else OnEmerald.copy(alpha = 0.72f),
-                            fontWeight = FontWeight.Bold,
+                            color = if (liveState.streamBrandName.isNotBlank()) NightInk else NightInkMuted,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             textAlign = TextAlign.Center
@@ -325,129 +323,116 @@ fun LiveBoardScreen(
                     }
 
                     if (liveState.connectionStatus == LiveConnectionStatus.CONNECTED_SIMULATION) {
-                        Surface(
-                            shape = CircleShape,
-                            color = OchreWarning.copy(alpha = 0.25f),
-                            border = BorderStroke(1.dp, OchreWarning.copy(alpha = 0.55f))
-                        ) {
-                            Text(
-                                text = if (liveState.simulationBurstMode) "اختبار ضغط محلي" else "وضع تجربة محلي",
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = OnEmerald
-                            )
-                        }
+                        Text(
+                            text = if (liveState.simulationBurstMode) "اختبار ضغط محلي" else "وضع تجربة محلي",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = NightWarning,
+                            fontWeight = FontWeight.SemiBold
+                        )
                     } else if (liveState.isReconnecting) {
-                        Surface(
-                            shape = CircleShape,
-                            color = OchreWarning.copy(alpha = 0.24f),
-                            border = BorderStroke(1.dp, OchreWarning.copy(alpha = 0.5f))
-                        ) {
-                            Text(
-                                text = liveState.connectionError ?: "إعادة ربط تلقائية...",
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = OnEmerald,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
+                        Text(
+                            text = liveState.connectionError ?: "إعادة ربط تلقائية...",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = NightWarning,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
                 }
             }
         }
 
-        // Ultra-compact inline bar: Question number + LiveStatusBadge (minimal space!)
-        item {
-            Row(
+        // Unboxed Broadcast Metadata Bar (Question · Counter · Live Status)
+        item(key = "status_strip", contentType = "status") {
+            Column(
                 modifier = Modifier
+                    .widthIn(max = 680.dp)
                     .fillMaxWidth()
-                    .padding(horizontal = 18.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                    .padding(horizontal = 20.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Surface(
-                    shape = CircleShape,
-                    color = colors.surface,
-                    border = BorderStroke(1.dp, colors.outline)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.weight(1f)
                     ) {
                         Text(
                             text = if (queueItems.isEmpty()) "السؤال" else {
                                 activeItem?.promptLabel?.ifBlank { "السؤال ${safeIndex + 1}" } ?: "السؤال ${safeIndex + 1}"
                             },
-                            style = MaterialTheme.typography.labelLarge,
-                            color = colors.onSurface,
+                            style = MaterialTheme.typography.titleMedium,
+                            color = colors.onBackground,
                             fontWeight = FontWeight.Bold,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
+                            text = "·",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = colors.onSurfaceVariant
+                        )
+                        Text(
                             text = if (queueItems.isEmpty()) formatQueueCounter(0, 40)
                             else formatQueueCounter(safeIndex + 1, queueItems.size),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = CamelGoldDeep,
-                            fontFamily = ReadexProFont,
-                            fontWeight = FontWeight.Bold
+                            style = TabularNumericStyle,
+                            color = colors.secondary
+                        )
+                    }
+
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        if (liveState.roundWinnerLimitReached) {
+                            Text(
+                                text = "اكتمل ${liveState.winners.size}/${liveState.roundWinnerLimit}",
+                                style = TabularNumericStyle.copy(fontSize = MaterialTheme.typography.labelSmall.fontSize),
+                                color = colors.secondary
+                            )
+                        }
+                        LiveStatusBadge(
+                            status = liveState.connectionStatus,
+                            isReconnecting = liveState.isReconnecting
                         )
                     }
                 }
-
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    if (liveState.roundWinnerLimitReached) {
-                        Surface(
-                            shape = CircleShape,
-                            color = CamelGoldSoft,
-                            border = BorderStroke(1.dp, CamelGold.copy(alpha = 0.55f))
-                        ) {
-                            Text(
-                                text = "اكتمل (${liveState.winners.size}/${liveState.roundWinnerLimit})",
-                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = CamelGoldDeep,
-                                fontFamily = ReadexProFont,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
-                    }
-                    LiveStatusBadge(
-                        status = liveState.connectionStatus,
-                        isReconnecting = liveState.isReconnecting
-                    )
-                }
+                HorizontalDivider(color = colors.outlineVariant)
             }
         }
 
-        // Winner Layout Mode Switcher (Pyramid / Sequence / Champion / Grid)
-        item {
+        // Winner Display Mode Switcher
+        item(key = "mode_switcher", contentType = "switcher") {
             WinnerModeSwitcher(
                 selectedMode = liveState.winnerDisplayMode,
                 onSelectMode = onSelectDisplayMode,
-                modifier = Modifier.padding(horizontal = 18.dp)
+                modifier = Modifier
+                    .widthIn(max = 680.dp)
+                    .padding(horizontal = 18.dp)
             )
         }
 
-        // Main Numbered Winners Showcase
-        item {
+        // Dominant Hero Winners Scoreboard
+        item(key = "winners_showcase", contentType = "showcase") {
             WinnersShowcase(
                 winners = liveState.winners,
                 displayMode = liveState.winnerDisplayMode,
                 showAvatars = profile.showAvatars,
-                modifier = Modifier.padding(horizontal = 18.dp)
+                modifier = Modifier
+                    .widthIn(max = 680.dp)
+                    .padding(horizontal = 18.dp)
             )
         }
 
-        // Tactile Physical Broadcast Controls Dock
-        item {
+        // Ergonomic Broadcast Controls Dock
+        item(key = "controls_dock", contentType = "controls") {
             Column(
                 modifier = Modifier
+                    .widthIn(max = 680.dp)
                     .fillMaxWidth()
                     .padding(horizontal = 18.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -461,9 +446,9 @@ fun LiveBoardScreen(
                         text = if (liveState.roundRunning) "إيقاف" else "بدء",
                         onClick = if (liveState.roundRunning) onPauseRound else onStartOrResumeRound,
                         leadingIcon = if (liveState.roundRunning) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-                        containerColor = if (liveState.roundRunning) OchreSoft else PalmEmerald,
-                        contentColor = if (liveState.roundRunning) OchreWarning else OnEmerald,
-                        borderColor = if (liveState.roundRunning) OchreWarning.copy(alpha = 0.5f) else Color.Transparent,
+                        containerColor = if (liveState.roundRunning) colors.tertiaryContainer else colors.primary,
+                        contentColor = if (liveState.roundRunning) colors.onTertiaryContainer else colors.onPrimary,
+                        borderColor = if (liveState.roundRunning) colors.tertiary.copy(alpha = 0.4f) else Color.Transparent,
                         height = 54.dp,
                         contentPadding = PaddingValues(horizontal = 10.dp),
                         modifier = Modifier
@@ -502,9 +487,9 @@ fun LiveBoardScreen(
                     text = "فتح شاشة العرض للجمهور",
                     onClick = onOpenAudienceScreen,
                     leadingIcon = Icons.Filled.Tv,
-                    containerColor = CamelGoldSoft,
-                    contentColor = CamelGoldDeep,
-                    borderColor = CamelGold.copy(alpha = 0.65f),
+                    containerColor = colors.secondaryContainer,
+                    contentColor = colors.onSecondaryContainer,
+                    borderColor = colors.secondary.copy(alpha = 0.42f),
                     height = 48.dp,
                     modifier = Modifier.testTag("open_audience_screen_button")
                 )
@@ -512,19 +497,21 @@ fun LiveBoardScreen(
         }
     }
 
-    // Automatic Connection Modal Bottom Sheet (Speed & Latency live here; tests moved to Settings!)
+    // Automatic Connection Modal Bottom Sheet
     if (showConnectSheet) {
         val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
         var handleValidationError by remember { mutableStateOf<String?>(null) }
         ModalBottomSheet(
             onDismissRequest = { showConnectSheet = false },
             sheetState = sheetState,
-            containerColor = SurfaceIvory,
+            containerColor = colors.surface,
             shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .imePadding()
+                    .verticalScroll(rememberScrollState())
                     .padding(horizontal = 20.dp)
                     .padding(bottom = 28.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -537,7 +524,7 @@ fun LiveBoardScreen(
                     Text(
                         text = "اتصال البث التلقائي",
                         style = MaterialTheme.typography.headlineSmall,
-                        color = EspressoInk,
+                        color = colors.onSurface,
                         modifier = Modifier.weight(1f)
                     )
                     if (isConnected || isConnectingOrReconnecting) {
@@ -547,24 +534,25 @@ fun LiveBoardScreen(
                                 showConnectSheet = false
                             },
                             modifier = Modifier
-                                .background(LiveCrimsonSoft, CircleShape)
+                                .size(48.dp)
+                                .background(colors.errorContainer, CircleShape)
                                 .testTag("disconnect_stream_button")
                         ) {
-                            Icon(Icons.Filled.Close, contentDescription = "قطع الاتصال", tint = LiveCrimson)
+                            Icon(Icons.Filled.Close, contentDescription = "قطع الاتصال", tint = colors.error)
                         }
                     }
                 }
 
-                // Speed & Relay Telemetry Strip (moved here from main screen!)
+                // Speed & Relay Readout
                 Surface(
                     shape = RoundedCornerShape(14.dp),
-                    color = PalmEmeraldSoft,
-                    border = BorderStroke(1.dp, PalmEmerald.copy(alpha = 0.18f))
+                    color = colors.primaryContainer.copy(alpha = 0.65f),
+                    border = BorderStroke(1.dp, colors.primary.copy(alpha = 0.22f))
                 ) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -572,7 +560,7 @@ fun LiveBoardScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Icon(Icons.Filled.Speed, contentDescription = null, tint = PalmEmerald, modifier = Modifier.size(18.dp))
+                            Icon(Icons.Filled.Speed, contentDescription = null, tint = colors.primary, modifier = Modifier.size(18.dp))
                             Text(
                                 text = when {
                                     isConnected && liveState.activeRelayLabel.isNotBlank() -> liveState.activeRelayLabel
@@ -580,7 +568,7 @@ fun LiveBoardScreen(
                                     else -> "جاهز لاختيار أسرع خادم"
                                 },
                                 style = MaterialTheme.typography.labelLarge,
-                                color = PalmEmerald
+                                color = colors.onPrimaryContainer
                             )
                         }
                         Text(
@@ -589,10 +577,8 @@ fun LiveBoardScreen(
                                 liveState.activeRelayLatencyMs > 0L -> "${liveState.activeRelayLatencyMs}ms"
                                 else -> "تلقائي"
                             },
-                            style = MaterialTheme.typography.labelMedium,
-                            color = CamelGoldDeep,
-                            fontFamily = ReadexProFont,
-                            fontWeight = FontWeight.Bold
+                            style = TabularNumericStyle,
+                            color = colors.secondary
                         )
                     }
                 }
@@ -614,26 +600,26 @@ fun LiveBoardScreen(
                         )
                     },
                     isError = handleValidationError != null,
-                    supportingText = handleValidationError?.let { msg -> { Text(msg, color = LiveCrimson) } },
+                    supportingText = handleValidationError?.let { msg -> { Text(msg, color = colors.error) } },
                     textStyle = MaterialTheme.typography.bodyLarge.copy(textDirection = TextDirection.Ltr),
                     leadingIcon = {
-                        Icon(Icons.Filled.AlternateEmail, contentDescription = null, tint = PalmEmerald)
+                        Icon(Icons.Filled.AlternateEmail, contentDescription = null, tint = colors.primary)
                     },
                     singleLine = true,
                     shape = RoundedCornerShape(14.dp),
                     colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = PalmEmerald,
-                        unfocusedBorderColor = SandBorder,
-                        focusedLabelColor = PalmEmerald,
-                        cursorColor = PalmEmerald
+                        focusedBorderColor = colors.primary,
+                        unfocusedBorderColor = colors.outline,
+                        focusedLabelColor = colors.primary,
+                        cursorColor = colors.primary
                     )
                 )
 
                 TaraqqubTactileButton(
                     text = "اتصال تلقائي بأسرع خادم",
                     onClick = {
-                        val cleanUser = com.example.domain.ArabicNormalizer.sanitizeTikTokUsername(usernameDraft)
-                        if (!com.example.domain.ArabicNormalizer.isValidTikTokUsername(cleanUser)) {
+                        val cleanUser = ArabicNormalizer.sanitizeTikTokUsername(usernameDraft)
+                        if (!ArabicNormalizer.isValidTikTokUsername(cleanUser)) {
                             handleValidationError = "اكتب اسم حساب تيك توك صحيحاً (بدون فراغات أو رموز غير مسموحة)"
                         } else {
                             handleValidationError = null
@@ -642,8 +628,8 @@ fun LiveBoardScreen(
                         }
                     },
                     leadingIcon = Icons.Filled.Wifi,
-                    containerColor = PalmEmerald,
-                    contentColor = OnEmerald,
+                    containerColor = colors.primary,
+                    contentColor = colors.onPrimary,
                     height = 52.dp,
                     modifier = Modifier.testTag("connect_live_button")
                 )
@@ -652,10 +638,10 @@ fun LiveBoardScreen(
                     val isSoftReconnect = liveState.isReconnecting
                     Surface(
                         shape = RoundedCornerShape(12.dp),
-                        color = if (isSoftReconnect) OchreSoft else LiveCrimsonSoft,
+                        color = if (isSoftReconnect) colors.tertiaryContainer else colors.errorContainer,
                         border = BorderStroke(
                             1.dp,
-                            if (isSoftReconnect) OchreWarning.copy(alpha = 0.35f) else LiveCrimson.copy(alpha = 0.25f)
+                            if (isSoftReconnect) colors.tertiary.copy(alpha = 0.35f) else colors.error.copy(alpha = 0.30f)
                         )
                     ) {
                         Text(
@@ -664,16 +650,15 @@ fun LiveBoardScreen(
                                 .fillMaxWidth()
                                 .padding(12.dp),
                             style = MaterialTheme.typography.bodySmall,
-                            color = if (isSoftReconnect) OchreWarning else LiveCrimson
+                            color = if (isSoftReconnect) colors.onTertiaryContainer else colors.error
                         )
                     }
                 }
-                Spacer(Modifier.height(4.dp))
             }
         }
     }
 
-    // Customizable Stream Logo, Name & Audience Display Background Bottom Sheet
+    // Customizable Stream Logo, Name & Audience Background Bottom Sheet
     if (showBrandSheet) {
         var nameDraft by remember(liveState.streamBrandName) { mutableStateOf(liveState.streamBrandName) }
         var pendingLogoPath by remember(liveState.streamLogoPath) { mutableStateOf<String?>(null) }
@@ -768,6 +753,8 @@ fun LiveBoardScreen(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .imePadding()
+                    .verticalScroll(rememberScrollState())
                     .padding(horizontal = 20.dp)
                     .padding(bottom = 28.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -784,7 +771,7 @@ fun LiveBoardScreen(
                     modifier = Modifier
                         .size(84.dp)
                         .clip(CircleShape)
-                        .background(PalmEmeraldSoft)
+                        .background(colors.primaryContainer)
                         .border(2.dp, CamelGold, CircleShape)
                         .clickable {
                             photoPickerLauncher.launch(
@@ -819,10 +806,10 @@ fun LiveBoardScreen(
                             )
                         },
                         leadingIcon = Icons.Filled.AddPhotoAlternate,
-                        containerColor = CamelGoldSoft,
-                        contentColor = CamelGoldDeep,
-                        borderColor = CamelGold.copy(alpha = 0.6f),
-                        height = 46.dp,
+                        containerColor = colors.secondaryContainer,
+                        contentColor = colors.onSecondaryContainer,
+                        borderColor = colors.secondary.copy(alpha = 0.45f),
+                        height = 48.dp,
                         fillMaxWidth = false,
                         contentPadding = PaddingValues(horizontal = 16.dp),
                         modifier = Modifier.testTag("pick_stream_logo_button")
@@ -837,11 +824,11 @@ fun LiveBoardScreen(
                                 pendingLogoPath = null
                                 resetLogo = true
                             },
-                            modifier = Modifier.height(46.dp)
+                            modifier = Modifier.height(48.dp)
                         ) {
-                            Icon(Icons.Filled.DeleteOutline, contentDescription = null, tint = LiveCrimson, modifier = Modifier.size(18.dp))
+                            Icon(Icons.Filled.DeleteOutline, contentDescription = null, tint = colors.error, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.size(4.dp))
-                            Text("إزالة", color = LiveCrimson)
+                            Text("إزالة", color = colors.error)
                         }
                     }
                 }
@@ -862,66 +849,59 @@ fun LiveBoardScreen(
                     )
                 )
 
-                // Optional Audience Screen Background & Dim Control
-                Surface(
+                HorizontalDivider(color = colors.outlineVariant)
+
+                Column(
                     modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(16.dp),
-                    color = colors.surfaceVariant.copy(alpha = 0.6f),
-                    border = BorderStroke(1.dp, colors.outline)
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    Column(
-                        modifier = Modifier.padding(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = "خلفية شاشة الجمهور",
-                                style = MaterialTheme.typography.titleSmall,
-                                color = colors.onSurface,
-                                fontWeight = FontWeight.Bold
-                            )
-                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            text = "خلفية شاشة الجمهور",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = colors.onSurface
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            TextButton(
+                                onClick = {
+                                    bgPickerLauncher.launch(
+                                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                    )
+                                }
+                            ) {
+                                Text(if (bgPreviewFile == null) "اختيار صورة" else "تغيير")
+                            }
+                            if (bgPreviewFile != null) {
                                 TextButton(
                                     onClick = {
-                                        bgPickerLauncher.launch(
-                                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                                        )
+                                        pendingBgPath?.let { temp ->
+                                            if (temp != liveState.audienceBackgroundPath) runCatching { File(temp).delete() }
+                                        }
+                                        pendingBgPath = null
+                                        resetBg = true
                                     }
                                 ) {
-                                    Text(if (bgPreviewFile == null) "اختيار صورة" else "تغيير")
-                                }
-                                if (bgPreviewFile != null) {
-                                    TextButton(
-                                        onClick = {
-                                            pendingBgPath?.let { temp ->
-                                                if (temp != liveState.audienceBackgroundPath) runCatching { File(temp).delete() }
-                                            }
-                                            pendingBgPath = null
-                                            resetBg = true
-                                        }
-                                    ) {
-                                        Text("إزالة", color = LiveCrimson)
-                                    }
+                                    Text("إزالة", color = colors.error)
                                 }
                             }
                         }
+                    }
 
-                        if (bgPreviewFile != null) {
-                            Text(
-                                text = "تعتيم الخلفية لوضوح الأسماء: ${(dimDraft * 100).toInt()}%",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = colors.onSurfaceVariant
-                            )
-                            Slider(
-                                value = dimDraft,
-                                onValueChange = { dimDraft = it.coerceIn(0.25f, 0.90f) },
-                                valueRange = 0.25f..0.90f
-                            )
-                        }
+                    if (bgPreviewFile != null) {
+                        Text(
+                            text = "تعتيم الخلفية لوضوح الأسماء: ${(dimDraft * 100).toInt()}%",
+                            style = TabularNumericStyle.copy(fontSize = MaterialTheme.typography.bodySmall.fontSize),
+                            color = colors.onSurfaceVariant
+                        )
+                        Slider(
+                            value = dimDraft,
+                            onValueChange = { dimDraft = it.coerceIn(0.25f, 0.90f) },
+                            valueRange = 0.25f..0.90f
+                        )
                     }
                 }
 
@@ -942,8 +922,8 @@ fun LiveBoardScreen(
                         onSaveAudienceBackground(finalBg, dimDraft)
                         showBrandSheet = false
                     },
-                    containerColor = PalmEmerald,
-                    contentColor = OnEmerald,
+                    containerColor = colors.primary,
+                    contentColor = colors.onPrimary,
                     height = 50.dp,
                     modifier = Modifier.testTag("save_stream_brand_button")
                 )
